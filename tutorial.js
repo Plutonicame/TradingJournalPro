@@ -24,7 +24,10 @@
 #tjpCaption{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:10060;width:min(560px,92vw);background:#0f1726;border:2px solid #00e5a0;border-radius:14px;padding:16px 18px;box-shadow:0 10px 30px rgba(0,0,0,.55);font-family:var(--mono,monospace);}
 #tjpCapProgress{font-size:10px;color:#00e5a0;letter-spacing:.5px;margin-bottom:6px;}
 #tjpCapText{font-size:14px;color:#e8eefc;line-height:1.5;margin-bottom:12px;}
-#tjpNextBtn{display:block;margin-left:auto;background:#00e5a0;color:#06110d;border:none;border-radius:8px;padding:9px 18px;font-family:var(--mono,monospace);font-size:12px;font-weight:700;cursor:pointer;}
+#tjpCapBtnRow{display:flex;justify-content:flex-end;align-items:center;gap:10px;}
+#tjpReplayBtn{background:transparent;border:2px solid #00e5a0;color:#00e5a0;border-radius:8px;padding:7px 12px;font-size:16px;line-height:1;cursor:pointer;}
+#tjpReplayBtn:active{transform:translateY(1px);}
+#tjpNextBtn{background:#00e5a0;color:#06110d;border:none;border-radius:8px;padding:9px 18px;font-family:var(--mono,monospace);font-size:12px;font-weight:700;cursor:pointer;}
 #tjpNextBtn:active{transform:translateY(1px);}
 @media (max-width:640px){
   #tjpFinger{font-size:34px;}
@@ -342,7 +345,7 @@
   // ── Moteur ──
   let idx = 0;
   let running = false;
-  let advanceTimer = null;
+  let stepToken = 0; // chaque étape affichée (ou rejouée) invalide l'avancée automatique programmée pour la précédente
   let afterCurrent = null;
   let gen = 0; // garde anti-concurrence : un nouvel appel à goToStep() rend obsolète tout appel précédent encore en cours (ex: enchaînement d'étapes sautées faute d'élément présent)
 
@@ -400,34 +403,53 @@
     if (t) t.textContent = text;
   }
 
-  function speak(text) {
+  // La voix lit le texte à voix haute, et c'est la VRAIE fin de la narration
+  // (événement 'onend') qui déclenche le passage à l'étape suivante — donc
+  // le rythme suit la voix, pas une estimation du temps de lecture. Un
+  // garde-fou (délai basé sur la longueur du texte) prend le relais si
+  // aucune voix n'est disponible sur l'appareil, pour ne jamais rester
+  // bloqué. Un court délai après cancel() évite un bug connu de Chromium où
+  // rappeler speak() juste après cancel() reste parfois muet sans erreur.
+  function speakAndAdvance(text) {
+    const myToken = ++stepToken;
+    let fired = false;
+    const trigger = () => {
+      if (myToken !== stepToken || fired) return;
+      fired = true;
+      goToStep(idx + 1);
+    };
+    const fallbackMs = Math.min(15000, Math.max(3200, text.length * 80));
+    if (!('speechSynthesis' in window)) {
+      setTimeout(trigger, fallbackMs);
+      return;
+    }
     try {
-      if (!('speechSynthesis' in window)) return;
       window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'fr-FR';
-      u.rate = 1;
-      u.pitch = 1;
-      const pickVoice = () => {
+    } catch (e) {}
+    setTimeout(() => {
+      if (myToken !== stepToken) return;
+      try {
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'fr-FR';
+        u.rate = 1;
+        u.pitch = 1;
         const voices = window.speechSynthesis.getVoices();
         const fr = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('fr'));
         if (fr) u.voice = fr;
-      };
-      pickVoice();
-      window.speechSynthesis.speak(u);
-    } catch (e) {}
+        u.onend = trigger;
+        u.onerror = trigger;
+        window.speechSynthesis.speak(u);
+      } catch (e) {
+        trigger();
+        return;
+      }
+      setTimeout(trigger, fallbackMs);
+    }, 150);
   }
 
-  function cancelAutoAdvance() {
-    if (advanceTimer) {
-      clearTimeout(advanceTimer);
-      advanceTimer = null;
-    }
-  }
-  function scheduleAutoAdvance(text) {
-    cancelAutoAdvance();
-    const ms = Math.min(13000, Math.max(2600, text.length * 68));
-    advanceTimer = setTimeout(() => advance(), ms);
+  function replayCurrent() {
+    const step = T[idx];
+    if (step) speakAndAdvance(step.text);
   }
 
   async function saveProgress(stepIndex, completed) {
@@ -473,15 +495,16 @@
     const caption = document.createElement('div');
     caption.id = 'tjpCaption';
     caption.innerHTML =
-      '<div id="tjpCapProgress"></div><div id="tjpCapText"></div><button id="tjpNextBtn">Suivant →</button>';
+      '<div id="tjpCapProgress"></div><div id="tjpCapText"></div><div id="tjpCapBtnRow"><button id="tjpReplayBtn" title="Réécouter">🔊</button><button id="tjpNextBtn">Suivant →</button></div>';
     document.body.appendChild(caption);
     document.getElementById('tjpNextBtn').addEventListener('click', advance);
+    document.getElementById('tjpReplayBtn').addEventListener('click', replayCurrent);
     window.addEventListener('scroll', repositionCurrent, true);
     window.addEventListener('resize', repositionCurrent);
   }
 
   function finish() {
-    cancelAutoAdvance();
+    stepToken++; // invalide toute avancée automatique encore programmée
     try {
       window.speechSynthesis && window.speechSynthesis.cancel();
     } catch (e) {}
@@ -526,13 +549,12 @@
     positionPointer(target);
     highlight(target);
     updateCaption(i, step.text);
-    speak(step.text);
-    scheduleAutoAdvance(step.text);
+    speakAndAdvance(step.text);
     saveProgress(i, false);
   }
 
   function advance() {
-    cancelAutoAdvance();
+    stepToken++; // invalide toute avancée automatique encore programmée pour l'étape qu'on quitte
     try {
       window.speechSynthesis && window.speechSynthesis.cancel();
     } catch (e) {}
