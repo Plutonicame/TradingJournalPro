@@ -280,6 +280,16 @@
         else if (list.scrollTop >= 2 * copyH) list.scrollTop -= copyH;
         wheelFx();
       });
+      // Un cran de molette = avancer d'exactement une case (au lieu du défilement
+      // natif, dont l'amplitude varie selon le système/navigateur).
+      list.addEventListener(
+        'wheel',
+        function (e) {
+          e.preventDefault();
+          list.scrollTop += (e.deltaY > 0 ? 1 : -1) * STEP;
+        },
+        {passive: false}
+      );
       col.appendChild(list);
       cols.appendChild(col);
       lists[key] = list;
@@ -379,7 +389,7 @@
     var bD = ui.querySelector('[data-k="date"]');
     var bT = ui.querySelector('[data-k="time"]');
     var out = ui.querySelector('.dtc-v');
-    var shown = ''; // '' | 'date' | 'time'
+    var shown = 'date'; // '' | 'date' | 'time' — la date est affichée par défaut (pas besoin d'un 1er clic juste pour la voir) ; un clic dessus propose donc directement de la modifier
 
     function render() {
       if (out.isContentEditable) return; // saisie du montant en cours : on n'écrase rien

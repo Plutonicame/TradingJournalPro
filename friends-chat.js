@@ -171,8 +171,10 @@ const FC_CSS = `
 .fc-contact-item{display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;border-bottom:1px solid var(--border);transition:background .15s;}
 .fc-contact-item:hover{background:rgba(255,255,255,.04);}
 .fc-contact-item.active{background:var(--fc-contact-active-bg,color-mix(in srgb, var(--green) 10%, transparent));}
-.fc-avatar{width:40px;height:40px;border-radius:50%;overflow:hidden;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:var(--surface);border:1px solid var(--border);font-size:15px;color:var(--muted);font-family:var(--mono);}
+.fc-avatar{width:40px;height:40px;border-radius:50%;overflow:hidden;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:var(--surface);border:1px solid var(--border);font-size:15px;color:var(--muted);font-family:var(--mono);transition:transform .18s ease;}
 .fc-avatar img{width:100%;height:100%;object-fit:cover;display:block;}
+.fc-contact-item:hover .fc-avatar{transform:scale(1.14);}
+.fc-chat-header .fc-avatar:hover{transform:scale(1.22);cursor:pointer;}
 .fc-contact-name{font-size:14px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
 .fc-contact-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;}
 .fc-contact-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0;}

@@ -2882,10 +2882,13 @@ function renderTable() {
   if (tcEl) tcEl.textContent = `— ${sorted.length} trades`;
   document.getElementById('emptyState').style.display = sorted.length ? 'none' : 'block';
   document.getElementById('tradeTable').innerHTML = sorted
-    .map(t => {
+    .map((t, i) => {
       const p = pctMap[t.id] || 0;
       const pctHtml = `<span class="${p >= 0 ? 'rp' : 'rn'}">${p >= 0 ? '+' : ''}${p.toFixed(2)}%</span>`;
-      return `<tr>
+      // Le trade le plus récent (en premier, puisque la liste est triée du plus
+      // récent au plus ancien) se déroule en premier, puis les suivants un peu
+      // après (effet "escalier").
+      return `<tr class="tjp-stagger-in" style="animation-delay:${Math.min(i, 20) * 40}ms">
     <td style="font-family:var(--mono);white-space:nowrap"><button class="del-btn" style="margin-right:8px" onclick="openEditTrade(${t.id})" title="Modifier">✎</button>${escapeHtml(t.date) || '—'}</td>
     <td style="font-family:var(--mono)">${escapeHtml(t.heure) || '—'}</td>
     <td style="font-family:var(--mono);white-space:nowrap">${escapeHtml(t.dateFin) || '—'}</td>
@@ -3565,7 +3568,11 @@ function renderMonthGrid(y, m) {
     let cls = 'cal-day';
     if (ds === ts) cls += ' today';
     if (info) cls += info.pnl >= 0 ? ' pos' : ' neg';
-    html += `<div class="${cls}"><div class="cal-day-num">${d}</div>${info ? `<div class="cal-pnl">${info.pnl >= 0 ? '+' : ''}${info.pnl.toLocaleString('fr-FR')}€</div><div class="cal-rr">${info.rr >= 0 ? '+' : ''}${info.rr.toFixed(1)}R</div><div class="cal-tc">${info.count}T</div>` : ''}</div>`;
+    cls += ' tjp-bubble-in';
+    // Chaque jour apparaît l'un après l'autre (lundi, puis mardi, puis
+    // mercredi...) mais avec un délai très court : les animations se
+    // chevauchent, il n'y a jamais un jour affiché pendant qu'un autre ne l'est pas encore.
+    html += `<div class="${cls}" style="animation-delay:${(d - 1) * 22}ms"><div class="cal-day-num">${d}</div>${info ? `<div class="cal-pnl">${info.pnl >= 0 ? '+' : ''}${info.pnl.toLocaleString('fr-FR')}€</div><div class="cal-rr">${info.rr >= 0 ? '+' : ''}${info.rr.toFixed(1)}R</div><div class="cal-tc">${info.count}T</div>` : ''}</div>`;
   }
   return html;
 }
@@ -4797,19 +4804,37 @@ function bindPBtns() {
     });
   });
 }
+// Au tout premier affichage de la page (rechargement), les graphiques
+// démarrent en cascade du haut vers le bas (chacun reste vide/inchangé
+// jusqu'à son tour) au lieu de tous animer en même temps. Sur tous les
+// appels suivants (ajout/modif/suppression d'un trade, synchronisation...),
+// on garde l'ancien comportement instantané pour ne pas ralentir l'usage.
+let _tjpChartsFirstRun = true;
 function refreshAllCharts() {
   updateKPIs();
-  drawEquity(ST.eq);
-  drawPnl(ST.pnl);
-  drawPie(ST.pie);
-  drawRiskChart(ST.risk);
-  drawMgmt(ST.mgmt);
-  drawComp('cConf', 'conf', 'conf', ST.conf, MODE.conf, true);
-  drawComp('cPairs', 'pairs', 'paire', ST.pairs, MODE.pairs);
-  drawComp('cSessions', 'sessions', 'session', ST.sessions, MODE.sessions);
-  drawJours(ST.jours);
-  drawComp('cTF', 'tf', 'tf', ST.tf, MODE.tf, true);
-  drawDur(ST.dur);
+  const staggered = _tjpChartsFirstRun;
+  _tjpChartsFirstRun = false;
+  // Les arguments sont capturés tout de suite (comme avant), seul l'APPEL
+  // du dessin est éventuellement retardé.
+  const calls = [
+    () => drawEquity(ST.eq),
+    () => drawPnl(ST.pnl),
+    () => drawRiskChart(ST.risk),
+    () => drawPie(ST.pie),
+    () => drawMgmt(ST.mgmt),
+    () => drawComp('cConf', 'conf', 'conf', ST.conf, MODE.conf, true),
+    () => drawComp('cPairs', 'pairs', 'paire', ST.pairs, MODE.pairs),
+    () => drawComp('cSessions', 'sessions', 'session', ST.sessions, MODE.sessions),
+    () => drawJours(ST.jours),
+    () => drawComp('cTF', 'tf', 'tf', ST.tf, MODE.tf, true),
+    () => drawDur(ST.dur)
+  ];
+  if (!staggered) {
+    calls.forEach(fn => fn());
+    return;
+  }
+  const STEP = 90;
+  calls.forEach((fn, i) => setTimeout(fn, i * STEP));
 }
 
 // ══ COLOR PICKER ══

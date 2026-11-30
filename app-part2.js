@@ -2182,6 +2182,24 @@ async function tjpInitStorageBar() {
   }
 }
 
+// La case part toujours de 0% puis anime vers sa vraie largeur (comme une
+// barre de chargement qui avance), même quand elle est calculée pendant que
+// la page Journal n'est pas encore affichée — sinon, un changement de width
+// appliqué à un élément caché (display:none) saute directement à sa valeur
+// finale sans jouer la transition CSS déjà déclarée dans le HTML.
+function tjpAnimateBarWidth(el, pct) {
+  if (!el) return;
+  el.style.transition = 'none';
+  el.style.width = '0%';
+  void el.offsetWidth; // force un reflow pour repartir réellement de 0%
+  el.style.transition = '';
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      el.style.width = pct + '%';
+    });
+  });
+}
+
 function tjpRenderStorageBar(myBytes, othersBytes, isAdmin) {
   const GB = 1024 * 1024 * 1024;
   const mineEl = document.getElementById('storageBarMine');
@@ -2193,7 +2211,7 @@ function tjpRenderStorageBar(myBytes, othersBytes, isAdmin) {
   const myQuotaGo = isAdmin ? 10 : 5;
   const maxBytes = myQuotaGo * GB;
   const myPct = Math.max(0, Math.min(100, (myBytes / maxBytes) * 100));
-  mineEl.style.width = myPct + '%';
+  tjpAnimateBarWidth(mineEl, myPct);
   mineEl.title = `Mes trades : ${tjpFmtGo(myBytes)}`;
 
   // Valeur calculée en direct (voir tjpIsLiveTextEl côté pencil mode) : on la
@@ -2203,8 +2221,8 @@ function tjpRenderStorageBar(myBytes, othersBytes, isAdmin) {
 
   if (isAdmin) {
     const othersPct = Math.max(0, Math.min(100 - myPct, (othersBytes / maxBytes) * 100));
-    othersEl.style.width = othersPct + '%';
     othersEl.style.display = '';
+    tjpAnimateBarWidth(othersEl, othersPct);
     othersEl.title = `Autres comptes : ${tjpFmtGo(othersBytes)}`;
     tickEl.style.display = '';
     // Le texte reste éditable (couleur via l'éditeur de thème, --crt-storagemax) —
@@ -2452,10 +2470,10 @@ function renderTop5() {
   const top5 = [...rt].sort((a, b) => (b.res || 0) - (a.res || 0)).slice(0, 5);
   const worst5 = [...rt].sort((a, b) => (a.res || 0) - (b.res || 0)).slice(0, 5);
 
-  function tradeRow(t) {
+  function tradeRow(t, i) {
     const pct = CAPITAL() > 0 ? (((t.res || 0) / CAPITAL()) * 100).toFixed(2) : '0.00';
     const col = (t.res || 0) >= 0 ? 'var(--green)' : 'var(--red)';
-    return `<div class="top5-row" style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--top5-row-border);cursor:pointer;transition:background .15s;" onclick="openEditTrade(${t.id})" onmouseover="this.style.background='var(--row-hover)'" onmouseout="this.style.background='transparent'">
+    return `<div class="top5-row tjp-stagger-in" style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--top5-row-border);cursor:pointer;transition:background .15s;animation-delay:${i * 55}ms" onclick="openEditTrade(${t.id})" onmouseover="this.style.background='var(--row-hover)'" onmouseout="this.style.background='transparent'">
       <div>
         <div style="font-family:var(--mono);font-size:11px;">${t.paire || '—'} <span style="color:var(--muted);font-size:10px;">${t.date || ''}</span></div>
         <div style="font-size:10px;color:var(--muted);">${t.session || ''} ${t.tf || ''}</div>
@@ -2471,11 +2489,11 @@ function renderTop5() {
   const w5 = document.getElementById('worst5trades');
   if (t5)
     t5.innerHTML = top5.length
-      ? top5.map(tradeRow).join('')
+      ? top5.map((t, i) => tradeRow(t, i)).join('')
       : '<div style="color:var(--muted);font-size:12px;">Aucun trade</div>';
   if (w5)
     w5.innerHTML = worst5.length
-      ? worst5.map(tradeRow).join('')
+      ? worst5.map((t, i) => tradeRow(t, i)).join('')
       : '<div style="color:var(--muted);font-size:12px;">Aucun trade</div>';
 }
 
@@ -3082,8 +3100,8 @@ function pcRenderConvList() {
   const sorted = [...withMessages].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   list.innerHTML = sorted
     .map(
-      c => `
-    <div class="pc-conv-item ${c.id === pcActiveConvId ? 'active' : ''}" onclick="pcSelectConversation('${c.id}')">
+      (c, i) => `
+    <div class="pc-conv-item tjp-stagger-in ${c.id === pcActiveConvId ? 'active' : ''}" style="animation-delay:${Math.min(i, 20) * 45}ms" onclick="pcSelectConversation('${c.id}')">
       <div class="pc-conv-item-title">${escapeHtml(c.title)}</div>
       <div class="pc-conv-item-del" onclick="event.stopPropagation();pcDeleteConversation('${c.id}')" title="Supprimer">🗑</div>
     </div>`
