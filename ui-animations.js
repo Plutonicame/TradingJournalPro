@@ -29,6 +29,47 @@
   100%{opacity:1;transform:scale(1);}
 }
 .tjp-bubble-in{animation:tjpBubbleIn .5s cubic-bezier(.34,1.56,.64,1) both;}
+
+/* ── Feuille de calendrier qui s'arrache et tombe ── */
+.tjp-sheet{position:fixed;z-index:99999;pointer-events:none;box-sizing:border-box;
+  border:1.5px solid currentColor;border-radius:2px;background:rgba(255,255,255,.92);
+  transform-origin:0 0;animation:tjpSheetTear 1.15s cubic-bezier(.4,.1,.6,1) forwards;
+  box-shadow:0 2px 6px rgba(0,0,0,.35);}
+.tjp-sheet::before{content:"";position:absolute;left:12%;right:12%;top:30%;height:2px;
+  background:currentColor;opacity:.55;box-shadow:0 4px 0 currentColor,0 8px 0 currentColor;}
+@keyframes tjpSheetTear{
+  0%{transform:translate(0,0) rotate(0);opacity:1;}
+  22%{transform:translate(0,0) rotate(-14deg);opacity:1;}
+  38%{transform:translate(1px,2px) rotate(-22deg);opacity:1;}
+  100%{transform:translate(14px,70px) rotate(58deg);opacity:0;}
+}
+
+/* ── Horloge : la grande aiguille fait un tour complet ── */
+.tjp-minute{transform-box:view-box;transform-origin:8px 8px;}
+.tjp-clock-spin .tjp-minute{animation:tjpMinuteTurn .9s cubic-bezier(.45,.05,.35,1);}
+@keyframes tjpMinuteTurn{from{transform:rotate(0);}to{transform:rotate(360deg);}}
+
+/* ── Stylo : écrit une ligne, laisse une traînée blanche, revient ── */
+.tjp-pen-on{display:inline-block;animation:tjpPenMove .8s ease-in-out;}
+@keyframes tjpPenMove{
+  0%{transform:translate(0,0) rotate(0);}
+  12%{transform:translate(0,2px) rotate(-18deg);}
+  28%{transform:translate(5px,0) rotate(-8deg);}
+  42%{transform:translate(10px,3px) rotate(-18deg);}
+  56%{transform:translate(15px,0) rotate(-8deg);}
+  70%{transform:translate(20px,3px) rotate(-18deg);}
+  100%{transform:translate(0,0) rotate(0);}
+}
+.tjp-trail{position:fixed;z-index:99998;pointer-events:none;overflow:visible;}
+.tjp-trail path{fill:none;stroke:#fff;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;
+  filter:drop-shadow(0 0 2px rgba(255,255,255,.6));
+  stroke-dasharray:var(--len);stroke-dashoffset:var(--len);
+  animation:tjpTrailDraw .55s .1s ease-out forwards,tjpTrailFade .5s .75s ease-in forwards;}
+@keyframes tjpTrailDraw{to{stroke-dashoffset:0;}}
+@keyframes tjpTrailFade{to{opacity:0;}}
+@media (prefers-reduced-motion:reduce){
+  .tjp-sheet,.tjp-clock-spin .tjp-minute,.tjp-pen-on{animation:none!important;}
+}
 `;
 
   function injectCss() {
@@ -39,6 +80,106 @@
     document.head.appendChild(st);
   }
   injectCss();
+
+
+  // ── Clics animés ──
+  const reduce = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const NS = 'http://www.w3.org/2000/svg';
+
+  // 1) Bouton calendrier : la feuille s'arrache doucement et tombe.
+  function tearSheet(btn) {
+    const svg = btn.querySelector('svg');
+    const r = (svg || btn).getBoundingClientRect();
+    if (!r.width) return;
+    const w = Math.max(10, r.width * 0.72), h = Math.max(10, r.height * 0.72);
+    const sh = document.createElement('div');
+    sh.className = 'tjp-sheet';
+    sh.style.left = (r.left + (r.width - w) / 2) + 'px';
+    sh.style.top = (r.top + (r.height - h) / 2) + 'px';
+    sh.style.width = w + 'px';
+    sh.style.height = h + 'px';
+    sh.style.color = getComputedStyle(btn).color;
+    document.body.appendChild(sh);
+    setTimeout(() => sh.remove(), 1250);
+  }
+
+  // 2) Horloge : la grande aiguille (le trait vertical) fait un tour complet.
+  function spinClock(btn) {
+    const svg = btn.querySelector('svg');
+    if (!svg) return;
+    if (!svg.querySelector('.tjp-minute')) {
+      const hand = [...svg.querySelectorAll('path')].find(p => /M8 4\.4V8/.test(p.getAttribute('d') || ''));
+      if (!hand) return;
+      const min = document.createElementNS(NS, 'path');
+      min.setAttribute('d', 'M8 8V4.4');
+      min.setAttribute('class', 'tjp-minute');
+      hand.setAttribute('d', 'M8 8l2.4 1.6');
+      hand.after(min);
+    }
+    svg.classList.remove('tjp-clock-spin');
+    void svg.getBoundingClientRect();
+    svg.classList.add('tjp-clock-spin');
+    setTimeout(() => svg.classList.remove('tjp-clock-spin'), 1000);
+  }
+
+  // 3) Stylo ✎ : écrit un trait ondulé qui reste au sol (blanc) puis s'efface.
+  function writePen(btn) {
+    if (!btn.querySelector('.tjp-pen-glyph')) {
+      btn.innerHTML = '<span class="tjp-pen-glyph">' + btn.innerHTML + '</span>';
+    }
+    const g = btn.querySelector('.tjp-pen-glyph');
+    g.classList.remove('tjp-pen-on');
+    void g.offsetWidth;
+    g.classList.add('tjp-pen-on');
+    setTimeout(() => g.classList.remove('tjp-pen-on'), 900);
+    const r = btn.getBoundingClientRect();
+    const W = 24, H = 8;
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'tjp-trail');
+    svg.setAttribute('width', W);
+    svg.setAttribute('height', H);
+    svg.style.left = (r.left + r.width / 2 - 3) + 'px';
+    svg.style.top = (r.bottom - 1) + 'px';
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('d', 'M0 5 q2.5 -6 5 0 t5 0 t5 0 t5 0 t4 0');
+    const len = 40;
+    p.style.setProperty('--len', len);
+    svg.appendChild(p);
+    document.body.appendChild(svg);
+    setTimeout(() => svg.remove(), 1400);
+  }
+
+  const isCalBtn = el =>
+    el.matches('.pcal-btn') ||
+    (el.matches('.dtc-b') && !!el.querySelector('svg path[d^="M2 6.5h12"]'));
+  const isClockBtn = el =>
+    el.matches('.dtc-b') && !!el.querySelector('svg circle[r="6.2"]');
+  const isPenBtn = el =>
+    el.matches('button.del-btn[onclick^="openEditTrade"]');
+
+  document.addEventListener('click', function (e) {
+    if (reduce()) return;
+    const t = e.target.closest && e.target.closest('button');
+    if (!t) return;
+    if (isPenBtn(t)) {
+      // Laisse le stylo écrire avant d'ouvrir la fiche, puis relance le vrai clic.
+      if (t.dataset.tjpGo) { delete t.dataset.tjpGo; return; }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (t.dataset.tjpBusy) return;
+      t.dataset.tjpBusy = '1';
+      writePen(t);
+      setTimeout(() => {
+        delete t.dataset.tjpBusy;
+        t.dataset.tjpGo = '1';
+        t.click();
+      }, 650);
+    } else if (isCalBtn(t)) {
+      tearSheet(t);
+    } else if (isClockBtn(t)) {
+      spinClock(t);
+    }
+  }, true);
 
   // ── Ligne de survol sur les graphiques (type TradingView, mais à sens
   // unique) ──

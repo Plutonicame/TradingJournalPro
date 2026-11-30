@@ -3561,6 +3561,7 @@ function renderMonthGrid(y, m) {
   const ts = new Date().toISOString().split('T')[0];
   const DW = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
   let html = DW.map(d => `<div class="cal-dow">${d}</div>`).join('');
+  let bubbleIdx = 0;
   for (let i = 0; i < fd; i++) html += `<div class="cal-day empty"></div>`;
   for (let d = 1; d <= dim; d++) {
     const ds = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -3568,11 +3569,12 @@ function renderMonthGrid(y, m) {
     let cls = 'cal-day';
     if (ds === ts) cls += ' today';
     if (info) cls += info.pnl >= 0 ? ' pos' : ' neg';
-    cls += ' tjp-bubble-in';
+    // Bulle qui éclate : uniquement pour les jours qui contiennent des trades.
+    if (info) cls += ' tjp-bubble-in';
     // Chaque jour apparaît l'un après l'autre (lundi, puis mardi, puis
     // mercredi...) mais avec un délai très court : les animations se
     // chevauchent, il n'y a jamais un jour affiché pendant qu'un autre ne l'est pas encore.
-    html += `<div class="${cls}" style="animation-delay:${(d - 1) * 22}ms"><div class="cal-day-num">${d}</div>${info ? `<div class="cal-pnl">${info.pnl >= 0 ? '+' : ''}${info.pnl.toLocaleString('fr-FR')}€</div><div class="cal-rr">${info.rr >= 0 ? '+' : ''}${info.rr.toFixed(1)}R</div><div class="cal-tc">${info.count}T</div>` : ''}</div>`;
+    html += `<div class="${cls}"${info ? ` style="animation-delay:${bubbleIdx++ * 45}ms"` : ''}><div class="cal-day-num">${d}</div>${info ? `<div class="cal-pnl">${info.pnl >= 0 ? '+' : ''}${info.pnl.toLocaleString('fr-FR')}€</div><div class="cal-rr">${info.rr >= 0 ? '+' : ''}${info.rr.toFixed(1)}R</div><div class="cal-tc">${info.count}T</div>` : ''}</div>`;
   }
   return html;
 }
