@@ -237,8 +237,90 @@
     });
   }
 
+  // ── Balayage gauche → haut/bas sur Évolution du capital et P&L ──
+  // Au lieu de l'animation par défaut de Chart.js, on révèle le tracé en
+  // balayant de gauche à droite : à chaque instant, tout ce qui est avant le
+  // front de balayage est pleinement visible, et juste au niveau du front, la
+  // hauteur visible s'ouvre depuis le centre (la ligne de base) vers le haut
+  // et le bas. On ne touche pas aux données ni à drawEquity/drawPnl : un seul
+  // plugin global qui se déclenche sur tout graphique #cEq / #cPnl
+  // (re)créé — donc à chaque vrai redessin, pas sur un simple survol.
+  function registerSweepReveal() {
+    if (typeof Chart === 'undefined' || !Chart.register) return;
+    const IDS = ['cEq', 'cPnl'];
+    const DURATION = 650;
+    const ease = t => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.pow(1 - t, 3));
+    Chart.register({
+      id: 'tjpSweepReveal',
+      afterUpdate(chart) {
+        const canvasId = chart.canvas && chart.canvas.id;
+        if (IDS.indexOf(canvasId) === -1) return;
+        chart.$tjpSweepStart = Date.now();
+        if (chart.$tjpSweepLoop) return;
+        chart.$tjpSweepLoop = true;
+        const step = () => {
+          if (chart._destroyed) {
+            chart.$tjpSweepLoop = false;
+            return;
+          }
+          const t = (Date.now() - chart.$tjpSweepStart) / DURATION;
+          chart.draw();
+          if (t < 1) {
+            requestAnimationFrame(step);
+          } else {
+            chart.$tjpSweepLoop = false;
+          }
+        };
+        requestAnimationFrame(step);
+      },
+      beforeDraw(chart) {
+        const canvasId = chart.canvas && chart.canvas.id;
+        if (IDS.indexOf(canvasId) === -1) return;
+        const start = chart.$tjpSweepStart;
+        if (start == null) return;
+        const raw = (Date.now() - start) / DURATION;
+        if (raw >= 1) return; // entièrement révélé, pas besoin de masquer
+        const area = chart.chartArea;
+        if (!area) return;
+        const p = ease(Math.max(0, raw));
+        const midY = (area.top + area.bottom) / 2;
+        const band = Math.max(16, (area.right - area.left) * 0.08);
+        const frontX = area.left + p * (area.right - area.left);
+        const openEdge = Math.max(area.left, frontX - band);
+        const closeEdge = Math.min(area.right, Math.max(area.left, frontX));
+        const ctx = chart.ctx;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(area.left, area.top);
+        ctx.lineTo(openEdge, area.top);
+        const steps = 12;
+        for (let i = 0; i <= steps; i++) {
+          const x = openEdge + (closeEdge - openEdge) * (i / steps);
+          const localP = band > 0 ? Math.min(1, Math.max(0, (x - openEdge) / band)) : 1;
+          ctx.lineTo(x, area.top + (midY - area.top) * localP);
+        }
+        for (let i = steps; i >= 0; i--) {
+          const x = openEdge + (closeEdge - openEdge) * (i / steps);
+          const localP = band > 0 ? Math.min(1, Math.max(0, (x - openEdge) / band)) : 1;
+          ctx.lineTo(x, area.bottom - (area.bottom - midY) * localP);
+        }
+        ctx.lineTo(area.left, area.bottom);
+        ctx.closePath();
+        ctx.clip();
+        chart.$tjpSweepClipped = true;
+      },
+      afterDraw(chart) {
+        if (chart.$tjpSweepClipped) {
+          chart.ctx.restore();
+          chart.$tjpSweepClipped = false;
+        }
+      }
+    });
+  }
+
   if (typeof Chart !== 'undefined') {
     registerCrosshair();
+    registerSweepReveal();
   } else {
     // chart.min.js est chargé juste avant ce fichier dans index.html, donc ce
     // cas ne devrait pas arriver — garde-fou au cas où l'ordre changerait un jour.
@@ -248,6 +330,7 @@
       if (typeof Chart !== 'undefined') {
         clearInterval(iv);
         registerCrosshair();
+        registerSweepReveal();
       } else if (tries > 40) {
         clearInterval(iv);
       }

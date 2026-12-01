@@ -4824,8 +4824,22 @@ function _tjpSig(v) {
     return String(Math.random());
   }
 }
+// IMPORTANT : tant que la page Track Record n'est pas affichée (display:none),
+// Chart.js calcule une taille de canvas invalide (0x0) pour tout graphique
+// qu'on dessine — le graphique reste alors cassé, même après. Avant, ça se
+// "réparait" tout seul car chaque appel redessinait TOUT sans condition ; la
+// prochaine fois qu'on arrivait sur la page (donc visible), ça redessinait et
+// corrigeait la taille. Avec le cache de signature ci-dessous, il ne faut donc
+// JAMAIS dessiner (ni mettre à jour le cache) pendant que la page est cachée :
+// on attend qu'elle soit réellement visible pour juger si quelque chose a
+// changé.
+function _tjpTrackRecordVisible() {
+  const pg = document.getElementById('page-trackrecord');
+  return !!(pg && pg.classList.contains('active'));
+}
 function refreshAllCharts() {
   updateKPIs();
+  if (!_tjpTrackRecordVisible()) return;
   const jobs = [
     ['eq', () => drawEquity(ST.eq), ST.eq],
     ['pnl', () => drawPnl(ST.pnl), ST.pnl],
@@ -4851,7 +4865,7 @@ function refreshAllCharts() {
     toRun.push(fn);
   });
   if (!toRun.length) return;
-  const STEP = 260;
+  const STEP = 500; // "un léger temps, genre une demi-seconde" entre chaque graphique
   toRun.forEach((fn, i) => setTimeout(fn, i * STEP));
 }
 
