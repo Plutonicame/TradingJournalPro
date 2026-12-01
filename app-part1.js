@@ -4806,37 +4806,53 @@ function bindPBtns() {
     });
   });
 }
-// Au tout premier affichage de la page (rechargement), les graphiques
-// démarrent en cascade du haut vers le bas (chacun reste vide/inchangé
-// jusqu'à son tour) au lieu de tous animer en même temps. Sur tous les
-// appels suivants (ajout/modif/suppression d'un trade, synchronisation...),
-// on garde l'ancien comportement instantané pour ne pas ralentir l'usage.
-let _tjpChartsFirstRun = true;
+// Chaque graphique garde la "signature" (JSON) des données qui ont servi à
+// le dessiner la dernière fois. Si rien n'a changé pour LUI depuis le
+// dernier appel (ex : on revient simplement sur Track Record sans avoir
+// rien modifié), on ne le détruit pas et on ne le redessine pas — c'est ce
+// qui provoquait l'effet "ça se rétracte puis se recharge" pour rien.
+// Quand un ou plusieurs graphiques ont vraiment de nouvelles données (trade
+// ajouté/modifié/supprimé, synchronisation...), ils se redessinent en
+// cascade du haut vers le bas, avec un délai assez marqué pour que l'ordre
+// se voie clairement (Évolution du capital, puis P&L, puis Risk
+// management...).
+const _tjpChartSig = {};
+function _tjpSig(v) {
+  try {
+    return JSON.stringify(v);
+  } catch (e) {
+    return String(Math.random());
+  }
+}
 function refreshAllCharts() {
   updateKPIs();
-  const staggered = _tjpChartsFirstRun;
-  _tjpChartsFirstRun = false;
-  // Les arguments sont capturés tout de suite (comme avant), seul l'APPEL
-  // du dessin est éventuellement retardé.
-  const calls = [
-    () => drawEquity(ST.eq),
-    () => drawPnl(ST.pnl),
-    () => drawRiskChart(ST.risk),
-    () => drawPie(ST.pie),
-    () => drawMgmt(ST.mgmt),
-    () => drawComp('cConf', 'conf', 'conf', ST.conf, MODE.conf, true),
-    () => drawComp('cPairs', 'pairs', 'paire', ST.pairs, MODE.pairs),
-    () => drawComp('cSessions', 'sessions', 'session', ST.sessions, MODE.sessions),
-    () => drawJours(ST.jours),
-    () => drawComp('cTF', 'tf', 'tf', ST.tf, MODE.tf, true),
-    () => drawDur(ST.dur)
+  const jobs = [
+    ['eq', () => drawEquity(ST.eq), ST.eq],
+    ['pnl', () => drawPnl(ST.pnl), ST.pnl],
+    ['risk', () => drawRiskChart(ST.risk), ST.risk],
+    ['pie', () => drawPie(ST.pie), ST.pie],
+    ['mgmt', () => drawMgmt(ST.mgmt), ST.mgmt],
+    ['conf', () => drawComp('cConf', 'conf', 'conf', ST.conf, MODE.conf, true), [ST.conf, MODE.conf]],
+    ['pairs', () => drawComp('cPairs', 'pairs', 'paire', ST.pairs, MODE.pairs), [ST.pairs, MODE.pairs]],
+    [
+      'sessions',
+      () => drawComp('cSessions', 'sessions', 'session', ST.sessions, MODE.sessions),
+      [ST.sessions, MODE.sessions]
+    ],
+    ['jours', () => drawJours(ST.jours), ST.jours],
+    ['tf', () => drawComp('cTF', 'tf', 'tf', ST.tf, MODE.tf, true), [ST.tf, MODE.tf]],
+    ['dur', () => drawDur(ST.dur), ST.dur]
   ];
-  if (!staggered) {
-    calls.forEach(fn => fn());
-    return;
-  }
-  const STEP = 90;
-  calls.forEach((fn, i) => setTimeout(fn, i * STEP));
+  const toRun = [];
+  jobs.forEach(([key, fn, dataForSig]) => {
+    const sig = _tjpSig(dataForSig);
+    if (_tjpChartSig[key] === sig) return; // données identiques à la dernière fois : on ne touche pas au graphique
+    _tjpChartSig[key] = sig;
+    toRun.push(fn);
+  });
+  if (!toRun.length) return;
+  const STEP = 260;
+  toRun.forEach((fn, i) => setTimeout(fn, i * STEP));
 }
 
 // ══ COLOR PICKER ══
