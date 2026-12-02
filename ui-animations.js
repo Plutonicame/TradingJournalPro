@@ -255,8 +255,18 @@
       afterUpdate(chart) {
         const canvasId = chart.canvas && chart.canvas.id;
         if (IDS.indexOf(canvasId) === -1) return;
+        // IMPORTANT : afterUpdate() de Chart.js se redéclenche aussi tout seul
+        // (redimensionnement du conteneur via ResizeObserver, etc.), pas
+        // seulement à la création. Comme drawEquity/drawPnl détruisent et
+        // recréent une VRAIE nouvelle instance Chart à chaque changement de
+        // données réel, on ne doit démarrer le balayage qu'une seule fois par
+        // instance — sinon un redimensionnement qui revient plus vite que la
+        // durée de l'animation relance $tjpSweepStart à chaque fois et le
+        // graphique reste indéfiniment "coincé" caché (c'était le bug : courbe
+        // de capital et P&L invisibles au premier chargement).
+        if (chart.$tjpSweepInit) return;
+        chart.$tjpSweepInit = true;
         chart.$tjpSweepStart = Date.now();
-        if (chart.$tjpSweepLoop) return;
         chart.$tjpSweepLoop = true;
         const step = () => {
           if (chart._destroyed) {
