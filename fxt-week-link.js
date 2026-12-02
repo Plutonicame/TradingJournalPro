@@ -22,11 +22,12 @@
 (function () {
   'use strict';
 
-  // ► URL de l'Edge Function FXT (lecture seule) et sa clé anon publique.
-  //   À COMPLÉTER : coller ici la clé anon du projet FXT (fuxnyuxcqydzoctedmsp)
-  //   fournie par l'utilisateur. Sans elle, l'appel échouera (401/403 FXT).
+  // ► URL de l'Edge Function FXT (lecture seule) et sa clé anon publique
+  //   (projet fuxnyuxcqydzoctedmsp — clé publique, prévue pour être dans le
+  //   code d'une page web).
   var FXT_FN_URL = 'https://fuxnyuxcqydzoctedmsp.supabase.co/functions/v1/fxt-week-analysis';
-  var FXT_ANON_KEY = 'À_COMPLETER_CLE_ANON_FXT';
+  var FXT_ANON_KEY =
+    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZ1eG55dXhjcXlkem9jdGVkbXNwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk1NDM2ODUsImV4cCI6MjEwNTExOTY4NX0.ac2FOjpaR93sut0yDMSn8EKR_SM4948sbR64t9rLC64';
 
   var DAY_MS = 864e5;
 
@@ -114,10 +115,14 @@
   // ── Cache mémoire (RAM, vidé au rechargement de la page) ───────────────
   var cache = {}; // key "from_to" -> {state:'ok'|'empty'|'forbidden'|'error', data}
 
-  function biasArrow(bias) {
-    if (bias === 1) return '<span class="pos">▲</span>';
-    if (bias === -1) return '<span class="neg">▼</span>';
-    return '<span style="color:var(--muted)">–</span>';
+  // bias : nombre de 0 à 100 (compteur de biais personnel FXT, par compte),
+  // ou null si aucun compteur n'est posé pour cette devise.
+  // 0 = très haussier, 50 = neutre, 100 = très baissier.
+  function biasHtml(bias) {
+    if (bias == null) return '';
+    if (bias < 50) return '<span class="pos">▲ haussier · ' + esc(bias) + '</span>';
+    if (bias > 50) return '<span class="neg">▼ baissier · ' + esc(bias) + '</span>';
+    return '<span style="color:var(--muted)">– neutre · ' + esc(bias) + '</span>';
   }
   function renderResult(info, wi) {
     if (info.state === 'forbidden') {
@@ -140,10 +145,12 @@
         .map(function (code) {
           var c = d.currencies[code] || {};
           return (
-            '<div style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--card-header-borderbott);">' +
-            '<div style="font-family:var(--mono);font-weight:700;min-width:40px;">' + esc(code) + '</div>' +
-            '<div style="min-width:16px;">' + biasArrow(c.bias) + '</div>' +
-            '<div style="flex:1;font-size:12px;">' + (c.note ? escText(c.note) : '<span style="color:var(--muted);">—</span>') + '</div>' +
+            '<div style="padding:6px 0;border-top:1px solid var(--card-header-borderbott);">' +
+            '<div style="display:flex;gap:8px;align-items:center;font-size:12px;">' +
+            '<span style="font-family:var(--mono);font-weight:700;">' + esc(code) + '</span>' +
+            biasHtml(c.bias) +
+            '</div>' +
+            '<div style="font-size:12px;margin-top:2px;">' + (c.note ? escText(c.note) : '<span style="color:var(--muted);">—</span>') + '</div>' +
             '</div>'
           );
         })
