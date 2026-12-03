@@ -4840,22 +4840,34 @@ function _tjpTrackRecordVisible() {
 function refreshAllCharts() {
   updateKPIs();
   if (!_tjpTrackRecordVisible()) return;
+  // IMPORTANT : ST.eq / ST.pnl / ST.risk / etc. ne sont QUE le filtre de
+  // période sélectionné pour chaque graphique (ex. 'tout', 'mois'...), pas
+  // les données elles-mêmes — celles-ci sont recalculées à chaque dessin à
+  // partir d'APP.trades (voir filterT()/filterRealT()). Signer uniquement
+  // ST.xxx faisait qu'un graphique restait signé "pareil qu'avant" même
+  // quand de nouveaux trades arrivaient (le filtre, lui, ne change pas), et
+  // donc ne se redessinait plus jamais après le tout premier appel (souvent
+  // fait avant la fin du chargement des trades) : symptôme "graphiques à 0
+  // trade" alors que les KPI, eux, affichaient le bon total. On signe donc
+  // aussi le contenu réel d'APP.trades (calculé une seule fois ici, réutilisé
+  // pour tous les graphiques).
+  const tradesSig = _tjpSig(APP.trades);
   const jobs = [
-    ['eq', () => drawEquity(ST.eq), ST.eq],
-    ['pnl', () => drawPnl(ST.pnl), ST.pnl],
-    ['risk', () => drawRiskChart(ST.risk), ST.risk],
-    ['pie', () => drawPie(ST.pie), ST.pie],
-    ['mgmt', () => drawMgmt(ST.mgmt), ST.mgmt],
-    ['conf', () => drawComp('cConf', 'conf', 'conf', ST.conf, MODE.conf, true), [ST.conf, MODE.conf]],
-    ['pairs', () => drawComp('cPairs', 'pairs', 'paire', ST.pairs, MODE.pairs), [ST.pairs, MODE.pairs]],
+    ['eq', () => drawEquity(ST.eq), [tradesSig, ST.eq]],
+    ['pnl', () => drawPnl(ST.pnl), [tradesSig, ST.pnl]],
+    ['risk', () => drawRiskChart(ST.risk), [tradesSig, ST.risk]],
+    ['pie', () => drawPie(ST.pie), [tradesSig, ST.pie]],
+    ['mgmt', () => drawMgmt(ST.mgmt), [tradesSig, ST.mgmt]],
+    ['conf', () => drawComp('cConf', 'conf', 'conf', ST.conf, MODE.conf, true), [tradesSig, ST.conf, MODE.conf]],
+    ['pairs', () => drawComp('cPairs', 'pairs', 'paire', ST.pairs, MODE.pairs), [tradesSig, ST.pairs, MODE.pairs]],
     [
       'sessions',
       () => drawComp('cSessions', 'sessions', 'session', ST.sessions, MODE.sessions),
-      [ST.sessions, MODE.sessions]
+      [tradesSig, ST.sessions, MODE.sessions]
     ],
-    ['jours', () => drawJours(ST.jours), ST.jours],
-    ['tf', () => drawComp('cTF', 'tf', 'tf', ST.tf, MODE.tf, true), [ST.tf, MODE.tf]],
-    ['dur', () => drawDur(ST.dur), ST.dur]
+    ['jours', () => drawJours(ST.jours), [tradesSig, ST.jours]],
+    ['tf', () => drawComp('cTF', 'tf', 'tf', ST.tf, MODE.tf, true), [tradesSig, ST.tf, MODE.tf]],
+    ['dur', () => drawDur(ST.dur), [tradesSig, ST.dur]]
   ];
   const toRun = [];
   jobs.forEach(([key, fn, dataForSig]) => {
