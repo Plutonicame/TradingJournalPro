@@ -1868,6 +1868,115 @@ body.cf-mode-ultrawide #editModal .cp-modal {
   color: var(--cp-title-color);
   margin-bottom: 11px;
 }
+/* Titre agrandi SEULEMENT pour la fiche Modifier/Fiche le trade (#editModal) :
+   le bouton "Compte" ajouté à côté (02/12/2026) a besoin d'un titre plus
+   grand pour ne pas paraître énorme en comparaison. Les autres popups
+   (.cp-title générique) gardent leur taille d'origine. */
+#editModal .cp-title {
+  font-size: 15px;
+}
+/* Bouton "Compte" (transfert de trade entre sous-comptes, 02/12/2026) : même
+   couleur de fond / bordure / texte que .btn-g (ANNULER), en plus petit. */
+.cp-acc-btn-wrap {
+  position: relative;
+  flex: none;
+}
+.cp-acc-btn {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 1px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  background: var(--btn-g-bg);
+  color: var(--btn-g-tx);
+  border: 1px solid var(--btn-g-bd);
+}
+.cp-acc-btn:hover {
+  border-color: var(--btn-g-hover-bordercolo);
+  color: var(--btn-g-hover-color);
+}
+.cp-acc-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  background: var(--cp-modal-background);
+  border: 1px solid var(--cp-modal-border);
+  border-radius: 8px;
+  padding: 8px;
+  min-width: 170px;
+  z-index: 10002;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  display: none;
+}
+.cp-acc-menu.open {
+  display: block;
+}
+.cp-acc-menu-title {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 1px;
+  color: var(--muted);
+  margin-bottom: 6px;
+  padding: 0 2px;
+}
+.cp-acc-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--cp-title-color);
+}
+.cp-acc-menu-row:hover {
+  background: rgba(127, 127, 127, 0.12);
+}
+.cp-acc-menu-row input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+  accent-color: var(--bt-bg);
+}
+/* Menu clic-droit export/import sélectif (02/12/2026) : items simples
+   (pas de case à cocher), même habillage que .cp-acc-menu. */
+.cp-ctx-item {
+  padding: 7px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  font-family: var(--mono);
+  color: var(--cp-title-color);
+  white-space: nowrap;
+}
+.cp-ctx-item:hover {
+  background: rgba(127, 127, 127, 0.12);
+}
+/* Mode lecture seule (FICHE DU TRADE) : le bouton Compte est hors du
+   .form-grid (déjà masqué en lecture seule), donc règle dédiée ici. */
+#editModal.cp-readonly .cp-acc-btn-wrap {
+  display: none;
+}
+/* Poignée de redimensionnement (largeur uniquement) de la fiche Modifier le
+   trade, 02/12/2026 : zone invisible dans le coin haut-gauche de .cp-modal.
+   Positionnée en dehors du flux (le cp-title a position:static) via un
+   positionnement absolu sur .cp-modal, voir règle juste après. */
+#editModal .cp-modal {
+  position: relative;
+}
+.cp-resize-handle {
+  position: absolute;
+  top: 0;
+  left: -6px;
+  width: 16px;
+  height: 16px;
+  cursor: ew-resize;
+  z-index: 10003;
+}
+#editModal.cp-readonly .cp-resize-handle {
+  display: none;
+}
 /* Fiche de trade en lecture seule (popup "trades derrière un graphique",
    18/09/2026, demande de Paul) : tout le formulaire devient inerte — les
    images restent zoomables (ne modifient rien), le reste (champs, chips,

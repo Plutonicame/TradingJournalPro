@@ -15,16 +15,16 @@
 <meta name="theme-color" content="#404040" media="(hover: hover) and (pointer: fine)">
 <meta name="theme-color" content="#0b0d14">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="icon" href="icon-64.png?v=20261202d" type="image/png">
-<link rel="apple-touch-icon" href="icon-180.png?v=20261202d">
+<link rel="icon" href="icon-64.png?v=20261205a" type="image/png">
+<link rel="apple-touch-icon" href="icon-180.png?v=20261205a">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="TJP">
-<link rel="manifest" href="manifest.webmanifest?v=20261202d">
+<link rel="manifest" href="manifest.webmanifest?v=20261205a">
 <title>Trading Journal Pro</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="chart.min.js?v=20261202d"></script>
-<script src="sortable.min.js?v=20261202d"></script>
-<script src="purify.min.js?v=20261202d"></script>
+<script src="chart.min.js?v=20261205a"></script>
+<script src="sortable.min.js?v=20261205a"></script>
+<script src="purify.min.js?v=20261205a"></script>
 <!-- Génération du PDF « Récap mensuel » (page Analyse IA). Plusieurs sources de
      secours : certains réseaux/applis bloquent cdnjs.cloudflare.com (alors que
      jsdelivr, déjà utilisé plus haut pour supabase-js, passe) — si la première
@@ -71,7 +71,7 @@
   tryLoad(0);
 })();
 </script>
-<link rel="stylesheet" href="style.css?v=20261202d">
+<link rel="stylesheet" href="style.css?v=20261205a">
 </head>
 <body>
 
@@ -217,7 +217,7 @@
       <div class="nbadge nb-p" id="navPnl">P&L —</div>
       <div class="nbadge nb-r" id="navRisk">Risk —</div>
       <button onclick="manualSyncSave()" style="background:var(--btn-save-bg);border:1px solid var(--btn-save-bd);border-radius:5px;color:var(--btn-save-tx);font-family:var(--mono);font-size:10px;padding:4px 10px;cursor:pointer;margin-left:6px;" title="Sauvegarder et synchroniser">Sauvegarder</button>
-      <input type="file" id="importBackupInput" accept=".json" style="display:none" onchange="importLocalBackup(event)">
+      <input type="file" id="importBackupInput" accept=".json" style="display:none" onchange="tjpRouteImport(event)">
       <button onclick="resetPin()" style="background:var(--btn-deco-bg);border:1px solid var(--btn-deco-bd);border-radius:5px;color:var(--btn-deco-tx);font-family:var(--mono);font-size:10px;padding:4px 10px;cursor:pointer;margin-left:6px;" title="Déconnexion">⏻</button>
     </div>
   </div>
@@ -645,8 +645,21 @@
     <div class="card-body" style="display:flex;flex-direction:column;gap:10px;">
       <div style="font-size:11px;color:var(--muted);" data-editable>Exporte une copie complète de tes trades sur ton appareil. En cas de perte, importe-la pour tout restaurer instantanément.</div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;">
-        <button onclick="exportLocalBackup()" style="flex:1;padding:10px;background:var(--btn-export-bg);border:1px solid var(--btn-export-bd);border-radius:6px;color:var(--btn-export-tx);font-family:var(--mono);font-size:12px;cursor:pointer;">⬇ Exporter une sauvegarde</button>
-        <button onclick="document.getElementById('importBackupInput').click()" style="flex:1;padding:10px;background:var(--btn-import-bg);border:1px solid var(--btn-import-bd);border-radius:6px;color:var(--btn-import-tx);font-family:var(--mono);font-size:12px;cursor:pointer;">⬆ Importer une sauvegarde</button>
+        <button onclick="exportLocalBackup()" oncontextmenu="tjpShowBackupMenu(event,'export')" style="flex:1;padding:10px;background:var(--btn-export-bg);border:1px solid var(--btn-export-bd);border-radius:6px;color:var(--btn-export-tx);font-family:var(--mono);font-size:12px;cursor:pointer;">⬇ Exporter une sauvegarde</button>
+        <button onclick="document.getElementById('importBackupInput').click()" oncontextmenu="tjpShowBackupMenu(event,'import')" style="flex:1;padding:10px;background:var(--btn-import-bg);border:1px solid var(--btn-import-bd);border-radius:6px;color:var(--btn-import-tx);font-family:var(--mono);font-size:12px;cursor:pointer;">⬆ Importer une sauvegarde</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Menu clic-droit Export/Import sélectif (02/12/2026) -->
+  <div id="tjpBackupCtxMenu" class="cp-acc-menu" style="position:fixed;"></div>
+  <!-- Pop-up de sélection du compte pour "Exporter un seul compte" -->
+  <div class="cp-overlay" id="tjpExportAccModal" style="z-index:10500;">
+    <div class="cp-modal" style="width:260px;">
+      <div class="cp-title">CHOISIR LE COMPTE</div>
+      <div id="tjpExportAccList" style="display:flex;flex-direction:column;gap:4px;margin-bottom:12px;"></div>
+      <div style="display:flex;justify-content:flex-end;">
+        <button class="btn btn-g" onclick="document.getElementById('tjpExportAccModal').classList.remove('open')">ANNULER</button>
       </div>
     </div>
   </div>
@@ -679,7 +692,7 @@
 
 <div class="footer" style="display:none"></div>
 
-<script src="app-part1.js?v=20261202d"></script>
+<script src="app-part1.js?v=20261205a"></script>
 
 <!-- IMAGE VIEWER MODAL -->
 <div class="cp-overlay" id="imgViewModal">
@@ -697,7 +710,15 @@
   <div class="cp-modal" style="width:420px;max-height:90vh;overflow-y:auto;position:relative;z-index:10001;">
     <div class="cp-title" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
       <span>MODIFIER LE TRADE</span>
+      <div class="cp-acc-btn-wrap" id="e-acc-btn-wrap">
+        <button type="button" class="cp-acc-btn" id="e-acc-btn" onclick="tjpToggleAccMenu(event)">Compte</button>
+        <div class="cp-acc-menu" id="e-acc-menu">
+          <div class="cp-acc-menu-title">Choisir le compte</div>
+          <div id="e-acc-menu-list"></div>
+        </div>
+      </div>
     </div>
+    <div class="cp-resize-handle" id="e-resize-handle"></div>
     <div class="form-grid" style="margin-bottom:10px;">
       <div class="fg"><label>Début</label><div class="dtc"><input type="date" class="dtc-date" id="e-date" tabindex="-1"><input type="time" class="dtc-time" id="e-heure" tabindex="-1"></div></div>
       <div class="fg"><label>Fin</label><div class="dtc"><input type="date" class="dtc-date" id="e-date-fin" tabindex="-1"><input type="time" class="dtc-time" id="e-heure-fin" tabindex="-1"></div></div>
@@ -813,22 +834,22 @@
 <!-- ══ SYNC STATUS ══ -->
 <div id="syncStatus" style="position:fixed;bottom:16px;right:16px;background:#161d2e;border:1px solid #1e2d45;border-radius:6px;padding:6px 12px;font-family:'Space Mono',monospace;font-size:10px;color:#6b7a99;z-index:20001;display:none;"></div>
 
-<script src="app-part2.js?v=20261202d"></script>
-<script src="custom-fields.js?v=20261202d"></script>
-<script src="emoji-data.js?v=20261202d"></script>
-<script src="friends-chat.js?v=20261202d"></script>
-<script src="admin-tools.js?v=20261202d"></script>
-<script src="partial-results.js?v=20261202d"></script>
-<script src="fullscreen-lock.js?v=20261202d"></script>
-<script src="period-calendar.js?v=20261202d"></script>
-<script src="calendar-timeframes.js?v=20261202d"></script>
-<script src="pair-forex.js?v=20261202d"></script>
-<script src="cashflow-link.js?v=20261202d"></script>
-<script src="theme-v2.js?v=20261202d"></script>
-<script src="payout-confetti.js?v=20261202d"></script>
-<script src="trade-startend.js?v=20261202d"></script>
-<script src="ui-animations.js?v=20261202d"></script>
-<script src="fxt-week-link.js?v=20261202d"></script>
+<script src="app-part2.js?v=20261205a"></script>
+<script src="custom-fields.js?v=20261205a"></script>
+<script src="emoji-data.js?v=20261205a"></script>
+<script src="friends-chat.js?v=20261205a"></script>
+<script src="admin-tools.js?v=20261205a"></script>
+<script src="partial-results.js?v=20261205a"></script>
+<script src="fullscreen-lock.js?v=20261205a"></script>
+<script src="period-calendar.js?v=20261205a"></script>
+<script src="calendar-timeframes.js?v=20261205a"></script>
+<script src="pair-forex.js?v=20261205a"></script>
+<script src="cashflow-link.js?v=20261205a"></script>
+<script src="theme-v2.js?v=20261205a"></script>
+<script src="payout-confetti.js?v=20261205a"></script>
+<script src="trade-startend.js?v=20261205a"></script>
+<script src="ui-animations.js?v=20261205a"></script>
+<script src="fxt-week-link.js?v=20261205a"></script>
 <script>
 // Mode téléphone : les horloges (ville + heure) s'adaptent à la place libre
 // à droite du bouton TJP : plus le bouton est petit, plus elles grandissent,

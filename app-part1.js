@@ -2202,6 +2202,63 @@ function undoDeleteTrade() {
   pcUpdateUndoBtnVisibility();
 }
 
+// ── Transfert d'un trade vers un autre sous-compte (bouton "Compte" dans la
+// fiche Modifier le trade, 02/12/2026) ──
+// Combine : 1) un retrait du compte source identique à deleteTrade() (pierre
+// tombale incluse, sinon la fusion cloud du compte source ressusciterait ce
+// trade au prochain push — voir pushToCloud()), SANS passer par la pile
+// d'annulation (un transfert réussi ne se "annule" pas comme une suppression) ;
+// 2) une insertion directe dans le stockage local du compte CIBLE, qui n'est
+// pas chargé en mémoire (seul le compte actif l'est, voir _doSwitchAccount) ;
+// 3) un envoi cloud des deux comptes (schedulePush() pour le compte source,
+// tjpPushMovedTradeToTargetAccount() — app-part2.js — pour le compte cible).
+function tjpMoveTradeToAccount(tradeId, toAccId) {
+  if (toAccId == null || toAccId === _currentAccId) return false;
+  const accs = getAccounts();
+  if (!accs.find(a => a.id === toAccId)) return false;
+  const idx = APP.trades.findIndex(t => t.id === tradeId);
+  if (idx === -1) return false;
+  markUserAction();
+  const trade = APP.trades[idx];
+  // 1) Retrait du compte source.
+  APP.trades.splice(idx, 1);
+  tjpMarkDeleted(trade.id);
+  const wasLast = APP.trades.length === 0;
+  if (wasLast) window._allowEmptySave = true;
+  try {
+    saveState();
+  } finally {
+    if (wasLast) window._allowEmptySave = false;
+  }
+  // 2) Insertion dans le compte cible (stockage local direct).
+  const k = key => profileKey(`${key}__${toAccId}`);
+  let targetTrades;
+  try {
+    targetTrades = JSON.parse(localStorage.getItem(k('tj_trades')) || '[]');
+  } catch (e) {
+    targetTrades = [];
+  }
+  if (!Array.isArray(targetTrades)) targetTrades = [];
+  if (!targetTrades.some(t => t.id === trade.id)) targetTrades.push(trade);
+  localStorage.setItem(k('tj_trades'), JSON.stringify(targetTrades));
+  // Cas limite : ce même id avait un jour été supprimé sur le compte cible —
+  // il ne doit plus y être considéré comme tel maintenant qu'il y est transféré.
+  try {
+    const deadKey = k('tj_deleted_ids');
+    const dead = JSON.parse(localStorage.getItem(deadKey) || '[]');
+    if (Array.isArray(dead) && dead.includes(trade.id)) {
+      localStorage.setItem(deadKey, JSON.stringify(dead.filter(x => x !== trade.id)));
+    }
+  } catch (e) {}
+  renderTable();
+  updateNavBadges();
+  if (document.getElementById('page-trackrecord').classList.contains('active')) refreshAllCharts();
+  schedulePush(250);
+  if (typeof tjpPushMovedTradeToTargetAccount === 'function') tjpPushMovedTradeToTargetAccount(trade, toAccId);
+  return true;
+}
+window.tjpMoveTradeToAccount = tjpMoveTradeToAccount;
+
 // ── Suppression de tous les trades, protégée par code PIN ──
 function askDeleteAllTrades() {
   if (!APP.trades.length) return;
@@ -7212,9 +7269,110 @@ function addEditImage() {
   });
   inp.value = '';
 }
+// ── Menu déroulant "Compte" de la fiche Modifier le trade (02/12/2026) ──
+function tjpToggleAccMenu(e) {
+  if (e) e.stopPropagation();
+  const menu = document.getElementById('e-acc-menu');
+  if (!menu) return;
+  if (menu.classList.contains('open')) {
+    menu.classList.remove('open');
+    return;
+  }
+  tjpRenderAccMenu();
+  menu.classList.add('open');
+}
+function tjpCloseAccMenu() {
+  const menu = document.getElementById('e-acc-menu');
+  if (menu) menu.classList.remove('open');
+}
+function tjpRenderAccMenu() {
+  const list = document.getElementById('e-acc-menu-list');
+  if (!list) return;
+  list.innerHTML = '';
+  getAccounts().forEach(acc => {
+    const row = document.createElement('label');
+    row.className = 'cp-acc-menu-row';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = acc.id === _currentAccId;
+    cb.addEventListener('change', () => {
+      // On ne décoche jamais directement le compte actuel : cocher l'AUTRE
+      // compte fait l'opération à sa place (comportement demandé).
+      if (acc.id === _currentAccId || !cb.checked) {
+        cb.checked = true;
+        return;
+      }
+      tjpCloseAccMenu();
+      tjpConfirmMoveTrade(_editId, acc.id, acc.name);
+    });
+    const span = document.createElement('span');
+    span.textContent = acc.name;
+    row.appendChild(cb);
+    row.appendChild(span);
+    list.appendChild(row);
+  });
+}
+function tjpConfirmMoveTrade(tradeId, toAccId, toAccName) {
+  if (tradeId == null) return;
+  const ok = tjpMoveTradeToAccount(tradeId, toAccId);
+  if (ok) {
+    if (typeof showSync === 'function') showSync('✓ Trade transféré vers « ' + toAccName + ' »', '#22c55e');
+    closeEditTrade();
+  }
+}
+document.addEventListener('click', e => {
+  const wrap = document.getElementById('e-acc-btn-wrap');
+  const menu = document.getElementById('e-acc-menu');
+  if (menu && menu.classList.contains('open') && wrap && !wrap.contains(e.target)) {
+    tjpCloseAccMenu();
+  }
+});
+window.tjpToggleAccMenu = tjpToggleAccMenu;
+
+// ── Redimensionnement (largeur seule, symétrique) de la fiche Modifier le
+// trade par glisser-déposer du coin haut-gauche (02/12/2026). La fenêtre
+// reste centrée gratuitement : l'overlay la centre via flexbox, donc changer
+// uniquement sa largeur la garde centrée sans calcul de marge. !important
+// nécessaire pour passer devant le width:420px inline / 504px CSS existants.
+(function tjpSetupEditModalResize() {
+  let dragging = false;
+  let startX = 0;
+  let startWidth = 0;
+  const MIN_W = 320;
+  const MAX_W = 900;
+  function onDown(e) {
+    if (e.target.id !== 'e-resize-handle') return;
+    e.preventDefault();
+    dragging = true;
+    startX = e.clientX;
+    const modal = document.querySelector('#editModal .cp-modal');
+    startWidth = modal ? modal.getBoundingClientRect().width : 420;
+    document.body.style.userSelect = 'none';
+  }
+  function onMove(e) {
+    if (!dragging) return;
+    const modal = document.querySelector('#editModal .cp-modal');
+    if (!modal) return;
+    const dx = e.clientX - startX;
+    // Tirer vers la gauche (dx < 0) agrandit des DEUX côtés à la fois (symétrique).
+    let w = startWidth - 2 * dx;
+    w = Math.max(MIN_W, Math.min(MAX_W, w));
+    modal.style.setProperty('width', w + 'px', 'important');
+  }
+  function onUp() {
+    if (!dragging) return;
+    dragging = false;
+    document.body.style.userSelect = '';
+  }
+  document.addEventListener('mousedown', onDown);
+  document.addEventListener('mousemove', onMove);
+  document.addEventListener('mouseup', onUp);
+})();
+
 function closeEditTrade() {
   document.getElementById('editModal').classList.remove('open');
   unlockBgScroll();
+  tjpCloseAccMenu();
   _editId = null;
   // Fiche ouverte depuis la liste des trades d'une zone de graphique : ANNULER /
   // FERMER (bouton, ou clic à côté — voir plus bas) ramène à cette liste, là où

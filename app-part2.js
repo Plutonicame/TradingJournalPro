@@ -662,6 +662,397 @@ async function importLocalBackup(event) {
   }
 }
 
+// ── Export / import sélectifs (clic droit sur les boutons de sauvegarde, 02/12/2026) ──
+// Le clic GAUCHE garde exactement exportLocalBackup()/l'ouverture classique de
+// importBackupInput (sauvegarde complète, inchangé). Le clic DROIT propose un
+// sous-ensemble (trades seuls / thème seul / paramètres seuls / un seul
+// compte), avec le nommage de fichier demandé.
+
+// Écrit `obj` en JSON sous `filename`, en réutilisant la même logique que
+// exportLocalBackup() (dossier choisi si disponible, sinon téléchargement
+// classique) pour que tous les exports sélectifs se comportent pareil.
+async function tjpDownloadBackupJson(filename, obj) {
+  const blob = new Blob([JSON.stringify(obj, null, 2)], {type: 'application/json'});
+  let savedToCustomDir = false;
+  try {
+    const dirHandle = await bkdirGetUsableHandle();
+    if (dirHandle) {
+      const fileHandle = await dirHandle.getFileHandle(filename, {create: true});
+      const writable = await fileHandle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      savedToCustomDir = true;
+    }
+  } catch (e) {
+    console.warn('Écriture dans le dossier choisi impossible, retour au téléchargement classique :', e);
+  }
+  if (!savedToCustomDir) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+  showSync(savedToCustomDir ? '✓ Sauvegarde enregistrée dans le dossier choisi' : '✓ Sauvegarde téléchargée', '#22c55e');
+}
+
+function tjpCloseBackupCtxMenu() {
+  const menu = document.getElementById('tjpBackupCtxMenu');
+  if (menu) menu.classList.remove('open');
+}
+document.addEventListener('click', e => {
+  const menu = document.getElementById('tjpBackupCtxMenu');
+  if (menu && menu.classList.contains('open') && !menu.contains(e.target)) tjpCloseBackupCtxMenu();
+});
+document.addEventListener('contextmenu', e => {
+  const menu = document.getElementById('tjpBackupCtxMenu');
+  if (menu && menu.classList.contains('open') && !menu.contains(e.target)) tjpCloseBackupCtxMenu();
+});
+
+// Affiche le menu clic-droit sur le bouton Exporter/Importer une sauvegarde.
+function tjpShowBackupMenu(e, mode) {
+  e.preventDefault();
+  const menu = document.getElementById('tjpBackupCtxMenu');
+  if (!menu) return;
+  const items =
+    mode === 'export'
+      ? [
+          ['Exporter mes trades', 'tjpExportTradesOnly()'],
+          ['Exporter mes thèmes', 'tjpExportThemeOnly()'],
+          ['Exporter mes paramètres', 'tjpExportSettingsOnly()'],
+          ['Exporter un seul compte', 'tjpOpenExportAccPicker()']
+        ]
+      : [
+          ['Importer mes trades', "tjpStartSelectiveImport('trades')"],
+          ['Importer mes thèmes', "tjpStartSelectiveImport('theme')"],
+          ['Importer mes paramètres', "tjpStartSelectiveImport('settings')"],
+          ['Importer un seul compte', "tjpStartSelectiveImport('account')"]
+        ];
+  menu.innerHTML = '';
+  items.forEach(([label, onclick]) => {
+    const div = document.createElement('div');
+    div.className = 'cp-ctx-item';
+    div.textContent = label;
+    div.onclick = () => {
+      tjpCloseBackupCtxMenu();
+      try {
+        // eslint-disable-next-line no-new-func
+        new Function(onclick)();
+      } catch (err) {
+        console.error('Action du menu export/import échouée :', err);
+      }
+    };
+    menu.appendChild(div);
+  });
+  menu.style.left = e.clientX + 'px';
+  menu.style.top = e.clientY + 'px';
+  menu.classList.add('open');
+}
+
+// Lit les réglages (hors trades) d'UN compte directement sur localStorage
+// (même approche que buildSyncPayloadForAcc, réutilisée pour les exports
+// sélectifs "paramètres"/"un seul compte").
+function tjpReadAccSettings(accId) {
+  const k = key => profileKey(`${key}__${accId}`);
+  let lists = null;
+  try {
+    lists = JSON.parse(localStorage.getItem(k('tj_lists')) || 'null');
+  } catch (e) {}
+  return {
+    lists,
+    capital: localStorage.getItem(k('tj_capital')),
+    risk: localStorage.getItem(k('tj_risk')),
+    smartRisk: localStorage.getItem(k('tj_smart_risk')),
+    riskMax: localStorage.getItem(k('tj_risk_max')),
+    riskDecimal: localStorage.getItem(k('tj_risk_decimal')),
+    payouts: localStorage.getItem(k('tj_payouts')),
+    pencilEdits: localStorage.getItem(k('tj_pencil_edits')),
+    cfConfig: localStorage.getItem(k('tj_cf_config')),
+    rmConfig: {
+      upTrigger: localStorage.getItem(k('tj_rm_up_trigger')),
+      upTrades: localStorage.getItem(k('tj_rm_up_trades')),
+      upPct: localStorage.getItem(k('tj_rm_up_pct')),
+      upVarType: localStorage.getItem(k('tj_rm_up_var_type')),
+      upVarVal: localStorage.getItem(k('tj_rm_up_var_val')),
+      downTrigger: localStorage.getItem(k('tj_rm_down_trigger')),
+      downTrades: localStorage.getItem(k('tj_rm_down_trades')),
+      downPct: localStorage.getItem(k('tj_rm_down_pct')),
+      downVarType: localStorage.getItem(k('tj_rm_down_var_type')),
+      downVarVal: localStorage.getItem(k('tj_rm_down_var_val')),
+      events: localStorage.getItem(k('tj_rm_events'))
+    }
+  };
+}
+
+async function tjpExportTradesOnly() {
+  try {
+    const accs = getAccounts();
+    const list = accs.length ? accs : [{id: _currentAccId || 'acc_1', name: 'Compte 1'}];
+    const exportAccounts = list.map(acc => {
+      const k = key => profileKey(`${key}__${acc.id}`);
+      let trades;
+      try {
+        trades = JSON.parse(localStorage.getItem(k('tj_trades')) || '[]');
+      } catch (e) {
+        trades = [];
+      }
+      return {id: acc.id, name: acc.name, trades};
+    });
+    await tjpDownloadBackupJson('Sauvegarde TJP - Trades.json', {
+      version: 1,
+      kind: 'trades',
+      exportedAt: new Date().toISOString(),
+      accounts: exportAccounts
+    });
+  } catch (e) {
+    console.error('Export des trades échoué :', e);
+    showSync('⚠ Export échoué', '#ef4444');
+  }
+}
+
+async function tjpExportSettingsOnly() {
+  try {
+    const accs = getAccounts();
+    const list = accs.length ? accs : [{id: _currentAccId || 'acc_1', name: 'Compte 1'}];
+    const exportAccounts = list.map(acc => Object.assign({id: acc.id, name: acc.name}, tjpReadAccSettings(acc.id)));
+    await tjpDownloadBackupJson('Sauvegarde TJP - Paramètres.json', {
+      version: 1,
+      kind: 'settings',
+      exportedAt: new Date().toISOString(),
+      accounts: exportAccounts
+    });
+  } catch (e) {
+    console.error('Export des paramètres échoué :', e);
+    showSync('⚠ Export échoué', '#ef4444');
+  }
+}
+
+async function tjpExportThemeOnly() {
+  try {
+    await tjpDownloadBackupJson('Sauvegarde TJP - Thème.json', {
+      version: 1,
+      kind: 'theme',
+      exportedAt: new Date().toISOString(),
+      theme: localStorage.getItem(profileKey('tj_theme_vars'))
+    });
+  } catch (e) {
+    console.error('Export du thème échoué :', e);
+    showSync('⚠ Export échoué', '#ef4444');
+  }
+}
+
+function tjpOpenExportAccPicker() {
+  const list = document.getElementById('tjpExportAccList');
+  const modal = document.getElementById('tjpExportAccModal');
+  if (!list || !modal) return;
+  list.innerHTML = '';
+  getAccounts().forEach(acc => {
+    const div = document.createElement('div');
+    div.className = 'cp-ctx-item';
+    div.textContent = acc.name;
+    div.onclick = () => {
+      modal.classList.remove('open');
+      tjpExportSingleAccount(acc.id, acc.name);
+    };
+    list.appendChild(div);
+  });
+  modal.classList.add('open');
+}
+
+async function tjpExportSingleAccount(accId, accName) {
+  try {
+    const k = key => profileKey(`${key}__${accId}`);
+    let trades;
+    try {
+      trades = JSON.parse(localStorage.getItem(k('tj_trades')) || '[]');
+    } catch (e) {
+      trades = [];
+    }
+    const account = Object.assign(
+      {
+        id: accId,
+        name: accName,
+        trades,
+        nextId: JSON.parse(localStorage.getItem(k('tj_nextId')) || '9000')
+      },
+      tjpReadAccSettings(accId)
+    );
+    await tjpDownloadBackupJson(`Sauvegarde TJP - Compte ${accName}.json`, {
+      version: 1,
+      kind: 'account',
+      exportedAt: new Date().toISOString(),
+      account
+    });
+  } catch (e) {
+    console.error('Export du compte échoué :', e);
+    showSync('⚠ Export échoué', '#ef4444');
+  }
+}
+
+// ── Import sélectif ──
+let _tjpImportKind = null; // 'trades' | 'theme' | 'settings' | 'account' | null (= sauvegarde complète classique)
+function tjpStartSelectiveImport(kind) {
+  _tjpImportKind = kind;
+  document.getElementById('importBackupInput').click();
+}
+function tjpRouteImport(event) {
+  const kind = _tjpImportKind;
+  _tjpImportKind = null;
+  if (!kind) return importLocalBackup(event); // clic gauche classique, inchangé
+  const file = event.target.files && event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  file
+    .text()
+    .then(txt => {
+      const backup = JSON.parse(txt);
+      if (kind === 'trades') return tjpImportTradesOnly(backup);
+      if (kind === 'theme') return tjpImportThemeOnly(backup);
+      if (kind === 'settings') return tjpImportSettingsOnly(backup);
+      if (kind === 'account') return tjpImportSingleAccount(backup);
+    })
+    .catch(e => {
+      console.error('Import sélectif échoué :', e);
+      showSync('⚠ Fichier de sauvegarde invalide', '#ef4444');
+    });
+}
+
+// Pousse vers le cloud l'état local ACTUEL (post-import) d'un compte, qu'il
+// soit actif ou non. Comme pour un import complet, la version locale fait foi
+// (pas de fusion) : c'est un remplacement explicite voulu par la personne.
+async function tjpPushAccountFullRowToCloud(accId) {
+  if (!currentUser || !currentUser.id) return;
+  try {
+    const k = key => profileKey(`${key}__${accId}`);
+    let trades;
+    try {
+      trades = JSON.parse(localStorage.getItem(k('tj_trades')) || '[]');
+    } catch (e) {
+      trades = [];
+    }
+    const payload = buildSyncPayloadForAcc(accId, trades);
+    await sb.from('journal_data').upsert(payload, {onConflict: 'user_id,acc_id'});
+  } catch (e) {
+    console.warn('Import sélectif : synchronisation cloud du compte ' + accId + ' a échoué :', e);
+  }
+}
+function tjpEnsureLocalAccountExists(accId, accName) {
+  const accs = getAccounts();
+  if (!accs.find(a => a.id === accId)) {
+    accs.push({id: accId, name: accName || 'Compte ' + (accs.length + 1), pinHash: null, createdAt: Date.now()});
+    saveAccounts(accs);
+  }
+}
+function tjpApplyAccSettings(accId, s) {
+  if (!s) return;
+  const k = key => profileKey(`${key}__${accId}`);
+  if (s.lists) localStorage.setItem(k('tj_lists'), JSON.stringify(s.lists));
+  if (s.capital) localStorage.setItem(k('tj_capital'), s.capital);
+  if (s.risk) localStorage.setItem(k('tj_risk'), s.risk);
+  if (s.smartRisk) localStorage.setItem(k('tj_smart_risk'), s.smartRisk);
+  if (s.riskMax) localStorage.setItem(k('tj_risk_max'), s.riskMax);
+  if (s.riskDecimal) localStorage.setItem(k('tj_risk_decimal'), s.riskDecimal);
+  if (s.payouts) localStorage.setItem(k('tj_payouts'), s.payouts);
+  if (s.pencilEdits) localStorage.setItem(k('tj_pencil_edits'), s.pencilEdits);
+  if (s.cfConfig) localStorage.setItem(k('tj_cf_config'), s.cfConfig);
+  if (s.rmConfig) {
+    const rm = s.rmConfig,
+      kk = key => k('tj_' + key);
+    if (rm.upTrigger) localStorage.setItem(kk('rm_up_trigger'), rm.upTrigger);
+    if (rm.upTrades) localStorage.setItem(kk('rm_up_trades'), rm.upTrades);
+    if (rm.upPct) localStorage.setItem(kk('rm_up_pct'), rm.upPct);
+    if (rm.upVarType) localStorage.setItem(kk('rm_up_var_type'), rm.upVarType);
+    if (rm.upVarVal) localStorage.setItem(kk('rm_up_var_val'), rm.upVarVal);
+    if (rm.downTrigger) localStorage.setItem(kk('rm_down_trigger'), rm.downTrigger);
+    if (rm.downTrades) localStorage.setItem(kk('rm_down_trades'), rm.downTrades);
+    if (rm.downPct) localStorage.setItem(kk('rm_down_pct'), rm.downPct);
+    if (rm.downVarType) localStorage.setItem(kk('rm_down_var_type'), rm.downVarType);
+    if (rm.downVarVal) localStorage.setItem(kk('rm_down_var_val'), rm.downVarVal);
+    if (rm.events) localStorage.setItem(kk('rm_events'), rm.events);
+  }
+}
+// Après un import sélectif touchant un compte : si c'est le compte ACTIF, on
+// recharge l'état en mémoire (comme _doSwitchAccount) pour que l'écran reflète
+// tout de suite le changement ; sinon on pousse juste sa ligne cloud (il
+// n'est pas chargé en mémoire, voir tjpMoveTradeToAccount plus haut).
+function tjpRefreshAfterSelectiveImport(touchedAccIds) {
+  window._intentionalBulkDelete = true;
+  if (touchedAccIds.includes(_currentAccId)) {
+    _doSwitchAccount(_currentAccId);
+    schedulePush(0, {force: true});
+  }
+  touchedAccIds
+    .filter(id => id !== _currentAccId)
+    .forEach(id => tjpPushAccountFullRowToCloud(id));
+  window._intentionalBulkDelete = false;
+}
+
+function tjpImportTradesOnly(backup) {
+  if (!backup || !Array.isArray(backup.accounts)) {
+    showSync('⚠ Fichier de sauvegarde invalide', '#ef4444');
+    return;
+  }
+  let count = 0;
+  const touched = [];
+  backup.accounts.forEach(acc => {
+    if (!acc.id) return;
+    tjpEnsureLocalAccountExists(acc.id, acc.name);
+    const k = key => profileKey(`${key}__${acc.id}`);
+    localStorage.setItem(k('tj_trades'), JSON.stringify(acc.trades || []));
+    count += (acc.trades || []).length;
+    touched.push(acc.id);
+  });
+  tjpRefreshAfterSelectiveImport(touched);
+  showSync('✓ Trades restaurés (' + count + ')', '#22c55e');
+}
+
+function tjpImportSettingsOnly(backup) {
+  if (!backup || !Array.isArray(backup.accounts)) {
+    showSync('⚠ Fichier de sauvegarde invalide', '#ef4444');
+    return;
+  }
+  const touched = [];
+  backup.accounts.forEach(acc => {
+    if (!acc.id) return;
+    tjpEnsureLocalAccountExists(acc.id, acc.name);
+    tjpApplyAccSettings(acc.id, acc);
+    touched.push(acc.id);
+  });
+  tjpRefreshAfterSelectiveImport(touched);
+  showSync('✓ Paramètres restaurés', '#22c55e');
+}
+
+function tjpImportThemeOnly(backup) {
+  if (!backup || typeof backup.theme !== 'string') {
+    showSync('⚠ Fichier de sauvegarde invalide', '#ef4444');
+    return;
+  }
+  localStorage.setItem(profileKey('tj_theme_vars'), backup.theme);
+  loadSavedTheme();
+  window._intentionalBulkDelete = true;
+  schedulePush(0, {force: true});
+  window._intentionalBulkDelete = false;
+  showSync('✓ Thème restauré', '#22c55e');
+}
+
+function tjpImportSingleAccount(backup) {
+  if (!backup || !backup.account || !backup.account.id) {
+    showSync('⚠ Fichier de sauvegarde invalide', '#ef4444');
+    return;
+  }
+  const acc = backup.account;
+  tjpEnsureLocalAccountExists(acc.id, acc.name);
+  const k = key => profileKey(`${key}__${acc.id}`);
+  localStorage.setItem(k('tj_trades'), JSON.stringify(acc.trades || []));
+  localStorage.setItem(k('tj_nextId'), JSON.stringify(acc.nextId || 9000));
+  tjpApplyAccSettings(acc.id, acc);
+  tjpRefreshAfterSelectiveImport([acc.id]);
+  showSync('✓ Compte « ' + (acc.name || acc.id) + ' » restauré (' + (acc.trades || []).length + ' trades)', '#22c55e');
+}
+
 async function resetPin() {
   // Vue admin "surveillance" : on ne propose JAMAIS d'exporter les trades de
   // la personne consultée (ce ne sont pas ceux de l'admin, et il n'y a pas à
@@ -987,6 +1378,109 @@ function pcShowSyncFailureWarning(msg) {
 function pcHideSyncFailureWarning() {
   const bar = document.getElementById('syncFailBar');
   if (bar) bar.style.display = 'none';
+}
+
+// ── Payload cloud d'un compte QUELCONQUE, pas forcément le compte actif ──
+// Généralise buildSyncPayload() (qui ne connaît que le compte actif, via
+// APP/_currentAccId) pour le transfert de trade entre sous-comptes
+// (tjpMoveTradeToAccount, app-part1.js) : le compte CIBLE n'est pas chargé en
+// mémoire, donc tout est relu directement dans localStorage via son propre id.
+function tjpGetDeletedIdsForAcc(accId) {
+  try {
+    const a = JSON.parse(localStorage.getItem(profileKey(`tj_deleted_ids__${accId}`)) || '[]');
+    return Array.isArray(a) ? a : [];
+  } catch (e) {
+    return [];
+  }
+}
+function buildSyncPayloadForAcc(accId, trades) {
+  const k = key => profileKey(`${key}__${accId}`);
+  const now = new Date().toISOString();
+  const _localPseudo = localStorage.getItem(profileKey('tjp_profile_pseudo'));
+  const _localPhoto = localStorage.getItem(profileKey('tjp_profile_photo'));
+  let lists = null;
+  try {
+    lists = JSON.parse(localStorage.getItem(k('tj_lists')) || 'null');
+  } catch (e) {
+    lists = null;
+  }
+  const nextId =
+    typeof tjpSafeNextId === 'function'
+      ? tjpSafeNextId(parseInt(localStorage.getItem(k('tj_nextId')), 10) || 9000)
+      : parseInt(localStorage.getItem(k('tj_nextId')), 10) || 9000;
+  return {
+    user_id: currentUser.id,
+    acc_id: accId,
+    acc_name: (getAccounts().find(a => a.id === accId) || {}).name || null,
+    trades,
+    lists,
+    next_id: nextId,
+    capital: localStorage.getItem(k('tj_capital')),
+    risk: localStorage.getItem(k('tj_risk')),
+    smart_risk: localStorage.getItem(k('tj_smart_risk')),
+    risk_max: localStorage.getItem(k('tj_risk_max')),
+    risk_decimal: localStorage.getItem(k('tj_risk_decimal')),
+    theme: localStorage.getItem(profileKey('tj_theme_vars')),
+    ...(_localPseudo != null ? {profile_pseudo: _localPseudo} : {}),
+    ...(_localPhoto != null ? {profile_photo: _localPhoto} : {}),
+    pencil_edits: (() => {
+      try {
+        const edits = JSON.parse(localStorage.getItem(k('tj_pencil_edits')) || '{}');
+        const toSync = {};
+        Object.entries(edits).forEach(([key2, v]) => {
+          toSync[key2] = {html: v.html || '', col: v.col || '', fs: v.fs || '', t: v.t || 0};
+        });
+        return JSON.stringify(toSync);
+      } catch (e) {
+        return localStorage.getItem(k('tj_pencil_edits'));
+      }
+    })(),
+    ia_config: localStorage.getItem(profileKey('tjp_ia_config')),
+    recap_history: localStorage.getItem(profileKey('tjp_recap_history')),
+    payouts: localStorage.getItem(k('tj_payouts')),
+    cf_config: localStorage.getItem(k('tj_cf_config')),
+    rm_config: JSON.stringify({
+      up_trigger: localStorage.getItem(k('tj_rm_up_trigger')),
+      up_trades: localStorage.getItem(k('tj_rm_up_trades')),
+      up_pct: localStorage.getItem(k('tj_rm_up_pct')),
+      up_var_type: localStorage.getItem(k('tj_rm_up_var_type')),
+      up_var_val: localStorage.getItem(k('tj_rm_up_var_val')),
+      down_trigger: localStorage.getItem(k('tj_rm_down_trigger')),
+      down_trades: localStorage.getItem(k('tj_rm_down_trades')),
+      down_pct: localStorage.getItem(k('tj_rm_down_pct')),
+      down_var_type: localStorage.getItem(k('tj_rm_down_var_type')),
+      down_var_val: localStorage.getItem(k('tj_rm_down_var_val')),
+      events: localStorage.getItem(k('tj_rm_events'))
+    }),
+    deleted_trades: tjpGetDeletedIdsForAcc(accId),
+    updated_at: now
+  };
+}
+// Envoie au cloud la ligne du compte CIBLE d'un transfert de trade (compte pas
+// actif, donc jamais via pushToCloud()/APP.trades). Fusionne avec les trades
+// déjà présents côté cloud pour ce compte (au cas où un autre appareil y a
+// ajouté des trades entre-temps) plutôt que d'écraser avec la seule vue locale.
+async function tjpPushMovedTradeToTargetAccount(trade, toAccId) {
+  if (!currentUser || !currentUser.id) return;
+  try {
+    const {data: cloudRow, error} = await sb
+      .from('journal_data')
+      .select('trades, deleted_trades')
+      .eq('user_id', currentUser.id)
+      .eq('acc_id', toAccId)
+      .maybeSingle();
+    let cloudTrades = [];
+    if (!error && cloudRow && Array.isArray(cloudRow.trades)) cloudTrades = cloudRow.trades.slice();
+    const dead = new Set(!error && cloudRow && Array.isArray(cloudRow.deleted_trades) ? cloudRow.deleted_trades : []);
+    if (!dead.has(trade.id) && !cloudTrades.some(t => t.id === trade.id)) cloudTrades.push(trade);
+    const payload = buildSyncPayloadForAcc(toAccId, cloudTrades);
+    await sb.from('journal_data').upsert(payload, {onConflict: 'user_id,acc_id'});
+  } catch (e) {
+    console.warn(
+      "Transfert de trade : synchronisation cloud du compte cible a échoué (le trade reste bien transféré en local ; sera retenté au prochain changement vers ce compte) :",
+      e
+    );
+  }
 }
 
 // ── Construction du contenu à synchroniser ──
