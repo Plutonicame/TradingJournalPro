@@ -1041,6 +1041,24 @@ function deleteAccount(accId) {
     alert('Le compte n°1 ne peut pas être supprimé.');
     return;
   }
+  // Libère les images (R2/Supabase Storage) de TOUS les trades de ce compte
+  // AVANT de le supprimer — sinon elles restent orphelines pour toujours
+  // (08/12/2026 : bug remonté par l'utilisateur ; contrairement à la
+  // suppression trade-par-trade, qui passe par tjpPushDeletedStack puis
+  // tjpQueueImageDeletion, rien ne nettoyait ce cas). Immédiat, sans file
+  // d'attente : il n'y a pas d'« annuler » pour la suppression d'un compte.
+  try {
+    const accTrades = JSON.parse(localStorage.getItem(profileKey(`tj_trades__${accId}`)) || '[]');
+    if (Array.isArray(accTrades)) {
+      accTrades.forEach(t => {
+        (t.images || []).forEach(u => {
+          if (typeof deleteTradeImageFromStorage === 'function') deleteTradeImageFromStorage(u);
+        });
+      });
+    }
+  } catch (e) {
+    console.warn('Nettoyage des images du compte supprimé échoué (ignoré) :', e);
+  }
   // Nettoyer le localStorage de ce compte
   const keys = [
     'tj_trades',

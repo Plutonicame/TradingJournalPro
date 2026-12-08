@@ -583,6 +583,23 @@ async function exportLocalBackup() {
   }
 }
 
+// Libère (R2/Supabase Storage) les images des trades présents dans `oldTrades`
+// mais absents de `newTrades` — utilisé partout où un tableau de trades d'un
+// compte est REMPLACÉ en bloc (restauration de sauvegarde complète ou
+// sélective) : sans ça, les images des trades qui disparaissent restent
+// orphelines pour toujours alors que le trade, lui, a bien été "supprimé" par
+// le remplacement (08/12/2026, bug remonté par l'utilisateur).
+function tjpCleanupOrphanedImages(oldTrades, newTrades) {
+  if (!Array.isArray(oldTrades) || !oldTrades.length) return;
+  const keepIds = new Set((newTrades || []).map(t => t.id));
+  oldTrades.forEach(t => {
+    if (keepIds.has(t.id)) return;
+    (t.images || []).forEach(u => {
+      if (typeof deleteTradeImageFromStorage === 'function') deleteTradeImageFromStorage(u);
+    });
+  });
+}
+
 async function importLocalBackup(event) {
   const file = event.target.files && event.target.files[0];
   event.target.value = '';
@@ -597,7 +614,12 @@ async function importLocalBackup(event) {
     backup.accounts.forEach(acc => {
       if (!acc.id) return;
       const k = key => profileKey(`${key}__${acc.id}`);
+      let oldTrades = [];
+      try {
+        oldTrades = JSON.parse(localStorage.getItem(k('tj_trades')) || '[]');
+      } catch (e) {}
       localStorage.setItem(k('tj_trades'), JSON.stringify(acc.trades || []));
+      tjpCleanupOrphanedImages(oldTrades, acc.trades || []);
       backupCount += (acc.trades || []).length;
       if (acc.lists) localStorage.setItem(k('tj_lists'), JSON.stringify(acc.lists));
       localStorage.setItem(k('tj_nextId'), JSON.stringify(acc.nextId || 9000));
@@ -1001,7 +1023,12 @@ function tjpImportTradesOnly(backup) {
     if (!acc.id) return;
     tjpEnsureLocalAccountExists(acc.id, acc.name);
     const k = key => profileKey(`${key}__${acc.id}`);
+    let oldTrades = [];
+    try {
+      oldTrades = JSON.parse(localStorage.getItem(k('tj_trades')) || '[]');
+    } catch (e) {}
     localStorage.setItem(k('tj_trades'), JSON.stringify(acc.trades || []));
+    tjpCleanupOrphanedImages(oldTrades, acc.trades || []);
     count += (acc.trades || []).length;
     touched.push(acc.id);
   });
@@ -1046,7 +1073,12 @@ function tjpImportSingleAccount(backup) {
   const acc = backup.account;
   tjpEnsureLocalAccountExists(acc.id, acc.name);
   const k = key => profileKey(`${key}__${acc.id}`);
+  let oldTrades = [];
+  try {
+    oldTrades = JSON.parse(localStorage.getItem(k('tj_trades')) || '[]');
+  } catch (e) {}
   localStorage.setItem(k('tj_trades'), JSON.stringify(acc.trades || []));
+  tjpCleanupOrphanedImages(oldTrades, acc.trades || []);
   localStorage.setItem(k('tj_nextId'), JSON.stringify(acc.nextId || 9000));
   tjpApplyAccSettings(acc.id, acc);
   tjpRefreshAfterSelectiveImport([acc.id]);
