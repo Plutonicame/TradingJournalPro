@@ -568,10 +568,42 @@ function tjpOCP(v, label, fallback) {
       if (typeof applyTheme === 'function') applyTheme();
       else document.documentElement.style.setProperty(v, teVals[v]);
       tjpRenderTabPopup(); // remet à jour la pastille affichée dans notre pop-up
+      // Les couleurs de l'écran de ban doivent être visibles par la personne
+      // bannie, pas seulement enregistrées dans le thème perso de l'admin
+      // (journal_data.theme, jamais lu par un autre compte) — voir
+      // tjpPushBanScreenTheme / tjp_admin_settings.
+      if (TJP_BAN_SCREEN_THEME_VARS.indexOf(v) !== -1 && typeof tjpPushBanScreenTheme === 'function') {
+        tjpPushBanScreenTheme();
+      }
     });
   } catch (e) {
     console.warn('tjpOCP:', e);
   }
+}
+// Envoie (avec un léger anti-rebond : plusieurs couleurs changées à la suite
+// ne déclenchent qu'un seul envoi) les 7 couleurs --sv-screen-* courantes
+// vers tjp_admin_settings (lu par TOUT le monde via tjp_heartbeat), pour
+// qu'elles s'affichent sur l'écran de la personne bannie.
+let _tjpBanThemePushTimer = null;
+function tjpPushBanScreenTheme() {
+  clearTimeout(_tjpBanThemePushTimer);
+  _tjpBanThemePushTimer = setTimeout(async () => {
+    try {
+      if (!window.sb || typeof currentUser === 'undefined' || !currentUser) return;
+      const value = {};
+      TJP_BAN_SCREEN_THEME_VARS.forEach(v => {
+        value[v] =
+          (typeof teVals !== 'undefined' && teVals[v]) ||
+          getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+      });
+      const {error} = await sb
+        .from('tjp_admin_settings')
+        .upsert({key: 'ban_screen_theme', value, updated_at: new Date().toISOString(), updated_by: currentUser.id}, {onConflict: 'key'});
+      if (error) console.warn('Envoi du thème global de l\'écran de ban échoué :', error);
+    } catch (e) {
+      console.warn('Envoi du thème global de l\'écran de ban échoué (exception) :', e);
+    }
+  }, 400);
 }
 function tjpThemesPanelHtml() {
   const sections = [];
@@ -683,7 +715,32 @@ function tjpFmtCountdown(ms) {
   const p2 = n => (n < 10 ? '0' : '') + n;
   return (days > 0 ? days + 'j ' : '') + p2(h) + ':' + p2(m) + ':' + p2(sec);
 }
-function tjpShowBanScreen(untilMs, reason, byName, serverOffsetMs) {
+// Les 7 variables --sv-screen-* sont choisies par l'admin dans l'onglet
+// Thèmes de l'outil de surveillance, mais DOIVENT s'afficher chez la
+// personne bannie (pas seulement chez l'admin) : voir tjpApplyBanScreenTheme.
+const TJP_BAN_SCREEN_THEME_VARS = [
+  '--sv-screen-title',
+  '--sv-screen-bg',
+  '--sv-screen-tx',
+  '--sv-screen-count',
+  '--sv-screen-out-bg',
+  '--sv-screen-out-bd',
+  '--sv-screen-out-tx'
+];
+// Pose les couleurs globales choisies par l'admin (reçues via tjp_heartbeat,
+// colonne tjp_admin_settings) sur CE document, même si ce n'est pas celui de
+// l'admin — sans ça, seul le navigateur de l'admin (qui a ces variables dans
+// son propre thème personnel, jamais lu par les autres comptes) les affichait.
+function tjpApplyBanScreenTheme(theme) {
+  if (!theme || typeof theme !== 'object') return;
+  TJP_BAN_SCREEN_THEME_VARS.forEach(v => {
+    if (typeof theme[v] === 'string' && theme[v]) {
+      document.documentElement.style.setProperty(v, theme[v]);
+    }
+  });
+}
+function tjpShowBanScreen(untilMs, reason, byName, serverOffsetMs, banTheme) {
+  tjpApplyBanScreenTheme(banTheme);
   let el = document.getElementById('tjpBanScreen');
   if (!el) {
     el = document.createElement('div');
@@ -749,7 +806,7 @@ async function tjpCheckBanAndMaybeShow() {
     const {data, error} = await sb.rpc('tjp_heartbeat');
     if (error || !data) return false;
     if (data.banned_until && data.banned_until > data.now) {
-      tjpShowBanScreen(data.banned_until, data.ban_reason, data.banned_by_name, data.now - Date.now());
+      tjpShowBanScreen(data.banned_until, data.ban_reason, data.banned_by_name, data.now - Date.now(), data.ban_screen_theme);
       return true;
     }
   } catch (e) {
@@ -776,7 +833,7 @@ function tjpStartHeartbeatLoop() {
       if (data && data.banned_until && data.banned_until > data.now) {
         clearInterval(_tjpHeartbeatTimer);
         _tjpHeartbeatTimer = null;
-        tjpShowBanScreen(data.banned_until, data.ban_reason, data.banned_by_name, data.now - Date.now());
+        tjpShowBanScreen(data.banned_until, data.ban_reason, data.banned_by_name, data.now - Date.now(), data.ban_screen_theme);
       }
     } catch (e) {}
   }, 5000);
