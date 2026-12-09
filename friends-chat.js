@@ -160,7 +160,27 @@ function fcPresenceDotText(friendId, offlinePrefix) {
 function fcPresenceHtml(friendId, wrapperClass, offlinePrefix) {
   const inner = fcPresenceDotText(friendId, offlinePrefix);
   if (!inner) return '';
-  return wrapperClass ? `<div class="${wrapperClass}">${inner}</div>` : inner;
+  // data-presence-id permet à fcTickPresenceDisplay() de rafraîchir uniquement ce
+  // petit bout de HTML chaque seconde, sans reconstruire toute la liste des contacts.
+  return wrapperClass
+    ? `<div class="${wrapperClass}" data-presence-id="${fcEsc(friendId)}">${inner}</div>`
+    : inner;
+}
+// Recalcule l'affichage (point + texte) de chaque statut déjà présent dans le DOM,
+// à partir de fcPresenceMap déjà en cache — AUCUN appel réseau ici. Permet un
+// affichage à la seconde près ("en ligne" <-> "il y a X minutes" qui avance, bascule
+// vers hors-ligne dès que le seuil est dépassé) sans solliciter le serveur à ce rythme.
+function fcTickPresenceDisplay() {
+  document.querySelectorAll('[data-presence-id]').forEach((el) => {
+    const friendId = el.getAttribute('data-presence-id');
+    const html = fcPresenceDotText(friendId);
+    if (html) {
+      el.innerHTML = html;
+    } else {
+      el.remove();
+    }
+  });
+  fcUpdateChatHeaderPresence();
 }
 function fcUpdateChatHeaderPresence() {
   const el = document.getElementById('fcChatStatus');
@@ -183,15 +203,27 @@ async function fcRefreshPresence() {
   }
 }
 let _fcPresenceTimer = null;
+let _fcPresenceTickTimer = null;
 function fcStartPresenceLoop() {
-  if (_fcPresenceTimer) return;
-  fcRefreshPresence();
-  _fcPresenceTimer = setInterval(fcRefreshPresence, 10000);
+  if (!_fcPresenceTimer) {
+    fcRefreshPresence();
+    // Récupère les dernières données du serveur au même rythme que le heartbeat (5s).
+    _fcPresenceTimer = setInterval(fcRefreshPresence, 5000);
+  }
+  if (!_fcPresenceTickTimer) {
+    // Rafraîchit l'affichage (texte "il y a X minutes", bascule en-ligne/hors-ligne)
+    // toutes les secondes à partir des données déjà en cache, sans appel réseau.
+    _fcPresenceTickTimer = setInterval(fcTickPresenceDisplay, 1000);
+  }
 }
 function fcStopPresenceLoop() {
   if (_fcPresenceTimer) {
     clearInterval(_fcPresenceTimer);
     _fcPresenceTimer = null;
+  }
+  if (_fcPresenceTickTimer) {
+    clearInterval(_fcPresenceTickTimer);
+    _fcPresenceTickTimer = null;
   }
 }
 function fcAvatarHtml(photoUrl, pseudo) {
