@@ -122,6 +122,78 @@ function fcFmtTime(iso) {
     return '';
   }
 }
+
+// ══ Statut « En ligne » / « vu à... » ══
+// friendId -> last_seen (ms epoch), rempli par fcRefreshPresence() via le
+// RPC tjp_friends_presence (tj_presence est mis à jour toutes les 5s par
+// tjp_heartbeat pour l'utilisateur courant). Absent de la map = jamais vu.
+let fcPresenceMap = {};
+// ~4x l'intervalle du heartbeat (5s) : marge pour un appel manqué sans pour
+// autant afficher "en ligne" bien après que la personne a fermé l'app.
+const FC_ONLINE_THRESHOLD_MS = 20000;
+function fcFmtSinceSeen(lastSeenMs) {
+  const diff = Date.now() - lastSeenMs;
+  if (diff < 3600000) {
+    const mins = Math.floor(diff / 60000);
+    if (mins < 1) return "il y a moins d'une minute";
+    return 'il y a ' + mins + (mins > 1 ? ' minutes' : ' minute');
+  }
+  const d = new Date(lastSeenMs);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mo = String(d.getMonth() + 1).padStart(2, '0');
+  return 'à ' + hh + ':' + mm + ' · ' + dd + '/' + mo + '/' + d.getFullYear();
+}
+// offlinePrefix : "En ligne" dans la liste des discussions, "Était en ligne"
+// dans l'en-tête de conversation ouverte (demandé explicitement différent).
+function fcPresenceDotText(friendId, offlinePrefix) {
+  const lastSeen = fcPresenceMap[friendId];
+  if (lastSeen == null) return ''; // jamais vu (ou pas encore chargé) : rien à afficher
+  const online = Date.now() - lastSeen <= FC_ONLINE_THRESHOLD_MS;
+  if (online) {
+    return '<span class="fc-status-dot fc-online"></span><span class="fc-status-text">En ligne</span>';
+  }
+  const label = (offlinePrefix || 'En ligne') + ' ' + fcFmtSinceSeen(lastSeen);
+  return '<span class="fc-status-dot fc-offline"></span><span class="fc-status-text">' + fcEsc(label) + '</span>';
+}
+function fcPresenceHtml(friendId, wrapperClass, offlinePrefix) {
+  const inner = fcPresenceDotText(friendId, offlinePrefix);
+  if (!inner) return '';
+  return wrapperClass ? `<div class="${wrapperClass}">${inner}</div>` : inner;
+}
+function fcUpdateChatHeaderPresence() {
+  const el = document.getElementById('fcChatStatus');
+  if (!el || !fcActiveFriendId) return;
+  el.innerHTML = fcPresenceDotText(fcActiveFriendId, 'Était en ligne');
+}
+async function fcRefreshPresence() {
+  if (!currentUser || typeof sb === 'undefined' || !fcContacts.length) return;
+  try {
+    const { data, error } = await sb.rpc('tjp_friends_presence');
+    if (error) return;
+    fcPresenceMap = {};
+    (data || []).forEach((r) => {
+      fcPresenceMap[r.user_id] = new Date(r.last_seen).getTime();
+    });
+    fcRenderContactList();
+    fcUpdateChatHeaderPresence();
+  } catch (e) {
+    console.warn('fcRefreshPresence:', e);
+  }
+}
+let _fcPresenceTimer = null;
+function fcStartPresenceLoop() {
+  if (_fcPresenceTimer) return;
+  fcRefreshPresence();
+  _fcPresenceTimer = setInterval(fcRefreshPresence, 10000);
+}
+function fcStopPresenceLoop() {
+  if (_fcPresenceTimer) {
+    clearInterval(_fcPresenceTimer);
+    _fcPresenceTimer = null;
+  }
+}
 function fcAvatarHtml(photoUrl, pseudo) {
   const initial = fcEsc((pseudo || '?').trim().charAt(0).toUpperCase() || '?');
   if (photoUrl) {
@@ -195,6 +267,17 @@ const FC_CSS = `
 .fc-chat-header .fc-avatar{width:32px;height:32px;font-size:12px;}
 .fc-back-btn{display:none;background:none;border:none;color:var(--text);font-size:19px;cursor:pointer;padding:2px 6px 2px 0;line-height:1;}
 .fc-chat-pseudo{font-size:14px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+/* Statut en ligne / vu à... — liste des discussions (au-dessus du prénom) et
+   en-tête de conversation (à droite du prénom), voir fcPresenceHtml(). */
+.fc-status-dot{display:inline-block;flex:none;width:7px;height:7px;border-radius:50%;}
+.fc-status-dot.fc-online{background:var(--fc-online-dot-color,#3b82f6);}
+.fc-status-dot.fc-offline{background:var(--fc-offline-dot-color,#64748b);}
+.fc-status-text{font-size:10px;color:var(--fc-time-color,#64748b);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.fc-contact-status{display:flex;align-items:center;gap:5px;margin-bottom:3px;}
+#fcChatStatus{display:flex;align-items:center;gap:5px;min-width:0;}
+/* PC : juste à droite du prénom, léger espace (le gap du header suffit). */
+/* Téléphone : poussé tout à droite de la même ligne que le prénom. */
+body.cf-mode-phone #fcChatStatus{margin-left:auto;}
 .fc-messages{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;}
 .fc-msg-row{display:flex;}
 .fc-msg-row.mine{justify-content:flex-end;}
@@ -361,6 +444,7 @@ const FC_HTML = `
         <button class="fc-back-btn" onclick="fcBackToContacts()">←</button>
         <div id="fcChatAvatar"></div>
         <div class="fc-chat-pseudo" id="fcChatPseudo"></div>
+        <div id="fcChatStatus"></div>
       </div>
       <div class="fc-messages" id="fcMessages"></div>
       <div class="fc-reply-bar" id="fcReplyBar" style="display:none;">
@@ -826,12 +910,14 @@ function fcRenderContactList() {
         ? `<div class="fc-contact-last">${fcEsc(fcPreviewText(last))}</div>`
         : '<div class="fc-contact-last fc-none">Aucun message</div>';
       const timeHtml = last ? `<span class="fc-contact-time">${fcEsc(fcFmtListTime(last.created_at))}</span>` : '';
+      const statusHtml = fcPresenceHtml(c.friendId, 'fc-contact-status');
       return `<div class="fc-contact-item${c.friendId === fcActiveFriendId ? ' active' : ''}" data-friend-id="${fcEsc(c.friendId)}" onclick="fcOpenConversation(this.dataset.friendId)">
       <div class="fc-contact-avatar-wrap">
         ${fcAvatarHtml(c.photo, c.pseudo)}
         ${unreadDot}
       </div>
       <div class="fc-contact-body">
+        ${statusHtml}
         <div class="fc-contact-top"><div class="fc-contact-name">${fcEsc(c.pseudo)}</div>${timeHtml}</div>
         ${lastHtml}
       </div>
@@ -934,6 +1020,7 @@ async function fcOpenConversation(friendId) {
   if (activeEl) activeEl.style.display = 'flex';
   const pseudoEl = document.getElementById('fcChatPseudo');
   if (pseudoEl) pseudoEl.textContent = c ? c.pseudo : '…';
+  fcUpdateChatHeaderPresence();
   const avatarEl = document.getElementById('fcChatAvatar');
   if (avatarEl) {
     avatarEl.innerHTML = fcAvatarHtml(c ? c.photo : '', c ? c.pseudo : '?');
@@ -2347,7 +2434,9 @@ function fcInit() {
   fcBindResizeHandlers();
   fcResizeWrap();
   fcPublishProfile();
-  fcSyncReadStateFromCloud().then(fcLoadContacts);
+  fcSyncReadStateFromCloud()
+    .then(fcLoadContacts)
+    .then(fcStartPresenceLoop);
   fcRegisterServiceWorker().then(fcRenderPushButton);
   fcArmAutoPushPrompt();
   fcStartRealtime();
@@ -2355,6 +2444,8 @@ function fcInit() {
 function fcReset() {
   fcInitDone = false;
   fcStopRealtime();
+  fcStopPresenceLoop();
+  fcPresenceMap = {};
   fcContacts = [];
   fcMessages = [];
   fcActiveFriendId = null;
@@ -2401,6 +2492,8 @@ const FC_THEME_DEFAULTS = {
   '--fc-react-trigger-bg': '#111827',
   '--fc-react-badge-bg': '#161d2e',
   '--fc-unread-dot-color': '#ef4444',
+  '--fc-online-dot-color': '#3b82f6',
+  '--fc-offline-dot-color': '#64748b',
 };
 function fcEnsureThemeDefaults() {
   Object.entries(FC_THEME_DEFAULTS).forEach(([vn, def]) => {
@@ -2519,6 +2612,18 @@ function fcBuildThemeVars() {
     {
       v: '--fc-unread-dot-color',
       l: 'Point de notification (message non lu)',
+      page: 'Ami',
+      section: 'Contacts & interface',
+    },
+    {
+      v: '--fc-online-dot-color',
+      l: 'Point « en ligne »',
+      page: 'Ami',
+      section: 'Contacts & interface',
+    },
+    {
+      v: '--fc-offline-dot-color',
+      l: 'Point « hors ligne »',
       page: 'Ami',
       section: 'Contacts & interface',
     },
