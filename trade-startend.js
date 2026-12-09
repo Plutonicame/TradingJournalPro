@@ -54,6 +54,20 @@
     'scrollbar-width:none;-ms-overflow-style:none;}' +
     '.dtc-list::-webkit-scrollbar{display:none;width:0;height:0;}' +
     '.dtc-list .pcal-day{flex:none;width:100%;}' +
+    // Roue Heures/Minutes : l'heure ACTUELLE (.today) doit être en léger
+    // relief (fond + texte en gras, l'ancien style de .sel) et l'heure
+    // SÉLECTIONNÉE (.sel) doit être entourée (l'ancien style de .today) —
+    // inversion demandée par l'utilisateur, uniquement sur cette roue (le
+    // calendrier de dates, qui réutilise les mêmes classes globales
+    // .pcal-day.today/.sel, garde son comportement d'origine : on réinitialise
+    // donc explicitement chaque propriété ici plutôt que de compter sur le
+    // fait qu'elle ne soit pas déjà posée par ces règles globales). Règle à
+    // part pour le cas où l'heure actuelle EST l'heure sélectionnée : sans
+    // elle, les deux règles ci-dessous (même spécificité) s'écraseraient
+    // entre elles au lieu de combiner fond ET bordure comme avant l\'inversion.
+    '.dtc-list .pcal-day.today{border-color:transparent;background:var(--pcal-sel-bg);color:var(--pcal-sel-tx);font-weight:700;}' +
+    '.dtc-list .pcal-day.sel{background:transparent;color:var(--pcal-day-tx);font-weight:400;border-color:var(--pcal-today-bd);}' +
+    '.dtc-list .pcal-day.today.sel{background:var(--pcal-sel-bg);color:var(--pcal-sel-tx);font-weight:700;border-color:var(--pcal-today-bd);}' +
     // Champs « Capital & Risk » : chaque case prend exactement la largeur de son titre
     // case « Fin » non remplie à l'ajout du trade : teinte rouge (couleurs des messages d'erreur du thème)
     '.dtc.dtc-err .dtc-ui{background:var(--toast-err-bg,#2a1218);border-color:var(--toast-err-bd,#6b2433);}' +
