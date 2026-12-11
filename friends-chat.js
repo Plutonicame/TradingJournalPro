@@ -67,6 +67,13 @@ const FC_ICON_TRASH =
   '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 13a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-13"/><path d="M10 11v6M14 11v6"/></svg>';
 const FC_ICON_ATTACH =
   '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 7l-7.5 7.5a3 3 0 0 0 4.24 4.24L21 12.4a5 5 0 0 0-7.07-7.07L6.5 12.7a2 2 0 0 0 2.83 2.83L16 9"/></svg>';
+// Icônes du menu « trombone » (fichier / image / trade), façon WhatsApp.
+const FC_ICON_MENU_FILE =
+  '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>';
+const FC_ICON_MENU_IMAGE =
+  '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>';
+const FC_ICON_MENU_TRADE =
+  '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 7-7"/><path d="M14 8h7v7"/></svg>';
 
 // ── État ──
 let fcContacts = []; // [{friendId, pseudo, photo}]
@@ -449,6 +456,21 @@ body:not(.cf-mode-phone) .fc-contact-avatar-wrap .fc-avatar{width:80px;height:80
 .fc-msg-menu button.fc-msg-menu-danger{color:#ef4444;}
 .fc-edit-modal-box{width:408px;}
 .fc-edit-textarea{width:100%;min-height:90px;background:var(--surface);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:inherit;font-size:13px;padding:10px;resize:vertical;box-sizing:border-box;}
+/* Menu « trombone » (fichier / image / trade) — même style que fc-msg-menu,
+   boutons avec icône + libellé côte à côte. */
+.fc-attach-menu button{display:flex;align-items:center;gap:10px;}
+.fc-attach-menu button svg{flex:none;opacity:.85;}
+/* Image envoyée dans le chat : miniature cliquable (même visionneuse plein
+   écran que les images d'un trade partagé, voir fcOpenChatImage). */
+.fc-image-msg{line-height:0;}
+.fc-image-msg img{max-width:220px;max-height:220px;border-radius:8px;cursor:zoom-in;display:block;object-fit:cover;}
+/* Fichier envoyé dans le chat : bulle cliquable (ouvre/télécharge), icône +
+   nom + taille. */
+.fc-file-msg{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;background:var(--fc-file-bg,rgba(255,255,255,.06));text-decoration:none;color:inherit;max-width:230px;}
+.fc-file-icon{flex:none;display:flex;color:var(--fc-icon-color,var(--muted));}
+.fc-file-info{display:flex;flex-direction:column;min-width:0;}
+.fc-file-name{font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.fc-file-size{font-size:10px;color:var(--muted);}
 `;
 
 function fcInjectStyles() {
@@ -485,7 +507,7 @@ const FC_HTML = `
       </div>
       <div class="fc-input-bar" id="fcInputBarRow">
         <button class="fc-cancel-btn" id="fcCancelBtn" title="Annuler">${FC_ICON_TRASH}</button>
-        <button class="fc-attach-btn" id="fcAttachBtn" title="Partager un trade">${FC_ICON_ATTACH}</button>
+        <button class="fc-attach-btn" id="fcAttachBtn" title="Joindre">${FC_ICON_ATTACH}</button>
         <div class="fc-input-center">
           <textarea class="fc-text-input" id="fcTextInput" placeholder="Message" rows="1"></textarea>
           <div class="fc-rec-indicator" id="fcRecIndicator" style="display:none;">
@@ -530,6 +552,8 @@ const FC_MODALS_HTML = `
     <div class="btn-row" style="margin-top:12px;"><button class="btn btn-g" onclick="fcCloseTradePicker()">FERMER</button></div>
   </div>
 </div>
+<input type="file" id="fcFileInput" style="display:none" onchange="fcOnFileInputChange(event,'file')">
+<input type="file" id="fcImageInput" accept="image/*" style="display:none" onchange="fcOnFileInputChange(event,'image')">
 `;
 
 function fcInjectMarkup() {
@@ -889,6 +913,8 @@ function fcPreviewText(m) {
   if (m.deleted) t = 'Message supprimé';
   else if (m.msg_type === 'audio') t = 'Message vocal' + (m.audio_duration ? ' (' + fcFmtDuration(m.audio_duration) + ')' : '');
   else if (m.msg_type === 'trade') t = 'Trade partagé';
+  else if (m.msg_type === 'image') t = '📷 Photo';
+  else if (m.msg_type === 'file') t = '📎 ' + (m.file_name || 'Fichier');
   else t = String(m.content || '').replace(/\s+/g, ' ').trim();
   const mine = currentUser && m.sender_id === currentUser.id;
   return (mine ? 'Vous : ' : '') + t;
@@ -1214,6 +1240,18 @@ function fcRenderBubbleContent(m, mine) {
     return fcAudioBubbleHtml(m, avatarUrl);
   }
   if (m.msg_type === 'trade' && m.trade_data) return fcBuildTradeCardHtml(m.trade_data);
+  if (m.msg_type === 'image' && m.file_url) {
+    return `<div class="fc-image-msg"><img src="${fcEsc(m.file_url)}" alt="" onclick="fcOpenChatImage(this)"></div>`;
+  }
+  if (m.msg_type === 'file' && m.file_url) {
+    return `<a class="fc-file-msg" href="${fcEsc(m.file_url)}" target="_blank" rel="noopener" download="${fcEsc(m.file_name || '')}">
+      <span class="fc-file-icon">${FC_ICON_MENU_FILE}</span>
+      <span class="fc-file-info">
+        <span class="fc-file-name">${fcEsc(m.file_name || 'Fichier')}</span>
+        <span class="fc-file-size">${fcEsc(fcFmtFileSize(m.file_size))}</span>
+      </span>
+    </a>`;
+  }
   const text = fcEsc(m.content || '').replace(/\n/g, '<br>');
   const editedTag = m.edited_at ? '<span class="fc-bubble-edited">(modifié)</span>' : '';
   return `<div class="fc-bubble-text">${text}${editedTag}</div>`;
@@ -1265,7 +1303,7 @@ function fcOpenTradeCardImages(headEl) {
   } catch (e) {}
 }
 function fcOnMessageRowClick(e, rowEl) {
-  if (e.target.closest('.fc-react-trigger, .fc-audio-play, .fc-trade-imgs img, .fc-trade-card-head.fc-has-img')) return;
+  if (e.target.closest('.fc-react-trigger, .fc-audio-play, .fc-trade-imgs img, .fc-trade-card-head.fc-has-img, .fc-image-msg img, .fc-file-msg')) return;
   document.querySelectorAll('.fc-msg-row.show-react').forEach((r) => {
     if (r !== rowEl) r.classList.remove('show-react');
   });
@@ -1444,6 +1482,12 @@ function fcBuildReplyPreview(m) {
   if (m.msg_type === 'trade') {
     return Object.assign(base, {type: 'trade', text: fcTradeReplySummary(m.trade_data)});
   }
+  if (m.msg_type === 'image') {
+    return Object.assign(base, {type: 'text', text: '📷 Photo'});
+  }
+  if (m.msg_type === 'file') {
+    return Object.assign(base, {type: 'text', text: '📎 ' + (m.file_name || 'Fichier')});
+  }
   return Object.assign(base, {type: 'text', text: fcTruncateReplyText(m.content, 80)});
 }
 function fcReplySenderLabel(senderId, me) {
@@ -1504,8 +1548,30 @@ function fcAskDeleteMessage(msgId) {
     doDelete();
   }
 }
+// Extrait le chemin interne (dossier_user/nom_fichier) d'une URL publique
+// chat-files, pour pouvoir supprimer le fichier du Storage (même principe que
+// _tradeImagePathFromUrl pour les images de trade — voir app-part2.js).
+function _fcFilePathFromUrl(url) {
+  if (!url || typeof url !== 'string') return null;
+  const marker = `/${FC_FILES_BUCKET}/`;
+  const idx = url.indexOf(marker);
+  if (idx === -1) return null;
+  return url.slice(idx + marker.length).split('?')[0];
+}
+// Pièce jointe (image ou fichier) réellement effacée du Storage quand le
+// message est supprimé — sinon le fichier reste orphelin indéfiniment (même
+// préoccupation que pour les images de trade : ça prend de la place pour rien).
+function fcDeleteAttachmentFromStorage(url) {
+  const path = _fcFilePathFromUrl(url);
+  if (!path || typeof sb === 'undefined') return;
+  sb.storage
+    .from(FC_FILES_BUCKET)
+    .remove([path])
+    .catch((e) => console.warn('Suppression pièce jointe chat Supabase Storage échouée (ignorée) :', e));
+}
 async function fcDeleteMessageForEveryone(msgId) {
   if (typeof sb === 'undefined' || !currentUser) return;
+  const before = fcMessages.find((x) => x.id === msgId);
   try {
     const {data, error} = await sb
       .from(FC_MESSAGES_TABLE)
@@ -1514,13 +1580,20 @@ async function fcDeleteMessageForEveryone(msgId) {
         content: null,
         audio_url: null,
         audio_duration: null,
-        trade_data: null
+        trade_data: null,
+        file_url: null,
+        file_name: null,
+        file_size: null,
+        file_mime: null
       })
       .eq('id', msgId)
       .eq('sender_id', currentUser.id)
       .select()
       .single();
     if (error) throw error;
+    if (before && (before.msg_type === 'image' || before.msg_type === 'file') && before.file_url) {
+      fcDeleteAttachmentFromStorage(before.file_url);
+    }
     const idx = fcMessages.findIndex((x) => x.id === msgId);
     if (idx !== -1) fcMessages[idx] = data;
     fcSyncLastMsg(data);
@@ -1846,6 +1919,10 @@ async function fcSendMessage(payload) {
       audio_url: null,
       audio_duration: null,
       trade_data: null,
+      file_url: null,
+      file_name: null,
+      file_size: null,
+      file_mime: null,
       reply_to_id: null,
       reply_preview: null,
     },
@@ -1888,6 +1965,94 @@ function fcSendTextMessage() {
   input.style.height = 'auto';
   fcUpdateMicSendBtn();
   fcSendMessage({ msg_type: 'text', content: text });
+}
+
+// ══ Menu « trombone » : fichier / image / trade (façon WhatsApp) ══
+const FC_FILES_BUCKET = 'chat-files';
+// Filet de sécurité client (en plus de la limite serveur du bucket) : évite un
+// envoi qui échouerait de toute façon, avec un message clair tout de suite.
+const FC_MAX_ATTACH_BYTES = 25 * 1024 * 1024;
+function fcCloseAttachMenu() {
+  document.getElementById('fcAttachMenu')?.remove();
+}
+function fcOpenAttachMenu(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  fcCloseAttachMenu();
+  if (!fcActiveFriendId) return;
+  const menu = document.createElement('div');
+  menu.id = 'fcAttachMenu';
+  menu.className = 'fc-msg-menu fc-attach-menu';
+  menu.innerHTML = `
+    <button onclick="fcCloseAttachMenu();document.getElementById('fcFileInput').click()">${FC_ICON_MENU_FILE}<span>Partager un fichier</span></button>
+    <button onclick="fcCloseAttachMenu();document.getElementById('fcImageInput').click()">${FC_ICON_MENU_IMAGE}<span>Partager une image</span></button>
+    <button onclick="fcCloseAttachMenu();fcOpenTradePicker()">${FC_ICON_MENU_TRADE}<span>Partager un trade</span></button>
+  `;
+  document.body.appendChild(menu);
+  const btn = document.getElementById('fcAttachBtn');
+  const anchor = (btn && btn.getBoundingClientRect()) || {left: 20, top: window.innerHeight - 220, width: 0};
+  const menuW = 220;
+  const left = Math.max(6, Math.min(anchor.left, window.innerWidth - menuW - 6));
+  menu.style.left = left + 'px';
+  menu.style.top = Math.max(6, anchor.top - 150) + 'px';
+  setTimeout(() => {
+    document.addEventListener(
+      'click',
+      function h() {
+        fcCloseAttachMenu();
+        document.removeEventListener('click', h);
+      },
+      {once: true}
+    );
+  }, 30);
+}
+function fcFmtFileSize(bytes) {
+  if (!bytes && bytes !== 0) return '';
+  if (bytes < 1024) return bytes + ' o';
+  if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' Ko';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' Mo';
+}
+async function fcOnFileInputChange(e, kind) {
+  const input = e.target;
+  const file = input.files && input.files[0];
+  input.value = ''; // permet de resélectionner le même fichier plus tard
+  if (!file || !fcActiveFriendId) return;
+  if (file.size > FC_MAX_ATTACH_BYTES) {
+    if (typeof showSync === 'function') showSync('⚠ Fichier trop volumineux (25 Mo max)', '#ef4444');
+    return;
+  }
+  await fcUploadAndSendAttachment(file, kind);
+}
+async function fcUploadAndSendAttachment(file, kind) {
+  if (!currentUser || !fcActiveFriendId || typeof sb === 'undefined') return;
+  try {
+    const safeName = (file.name || 'fichier').replace(/[^\w.\-]+/g, '_').slice(-80);
+    const path = `${currentUser.id}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}_${safeName}`;
+    const {error} = await sb.storage
+      .from(FC_FILES_BUCKET)
+      .upload(path, file, {contentType: file.type || 'application/octet-stream', upsert: false});
+    if (error) {
+      if (fcIsMissingTableError(error)) fcShowSetupNotice();
+      else if (typeof showSync === 'function') showSync('⚠ Envoi de la pièce jointe échoué', '#ef4444');
+      return;
+    }
+    const {data: urlData} = sb.storage.from(FC_FILES_BUCKET).getPublicUrl(path);
+    await fcSendMessage({
+      msg_type: kind === 'image' ? 'image' : 'file',
+      file_url: urlData && urlData.publicUrl,
+      file_name: file.name || '',
+      file_size: file.size || null,
+      file_mime: file.type || '',
+    });
+  } catch (err) {
+    console.warn('fcUploadAndSendAttachment:', err);
+    if (typeof showSync === 'function') showSync('⚠ Réseau', '#f59e0b');
+  }
+}
+// Clic sur une image envoyée dans le chat : même visionneuse plein écran que
+// pour les images d'un trade partagé.
+function fcOpenChatImage(imgEl) {
+  if (typeof openFullscreen === 'function') openFullscreen(imgEl.src, [imgEl.src], 0);
 }
 
 // ══ Partage d'un trade (fiche technique complète) ══
@@ -2299,7 +2464,7 @@ function fcBindInputBarEvents() {
       }
     });
   }
-  if (attachBtn) attachBtn.addEventListener('click', fcOpenTradePicker);
+  if (attachBtn) attachBtn.addEventListener('click', fcOpenAttachMenu);
   if (cancelBtn) cancelBtn.addEventListener('click', () => fcStopRecording(false));
   if (micBtn) {
     micBtn.addEventListener('click', fcOnMicClick);
