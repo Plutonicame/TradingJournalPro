@@ -74,6 +74,9 @@ const FC_ICON_MENU_IMAGE =
   '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>';
 const FC_ICON_MENU_TRADE =
   '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 7-7"/><path d="M14 8h7v7"/></svg>';
+// Icône « écran divisé » (nav bar) : épingler/retirer la fenêtre Amis à droite.
+const FC_ICON_DOCK =
+  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="14" y1="4" x2="14" y2="20"/></svg>';
 
 // ── État ──
 let fcContacts = []; // [{friendId, pseudo, photo}]
@@ -471,6 +474,30 @@ body:not(.cf-mode-phone) .fc-contact-avatar-wrap .fc-avatar{width:80px;height:80
 .fc-file-info{display:flex;flex-direction:column;min-width:0;}
 .fc-file-name{font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .fc-file-size{font-size:10px;color:var(--muted);}
+/* Bouton « écran divisé » dans la nav bar PC, juste à côté de l'onglet Ami.
+   Masqué par défaut : fcUpdateDockToggleVisibility() le montre seulement sur
+   la page Amis, ou en permanence une fois épinglé. */
+.fc-dock-toggle-btn{display:none;align-items:center;justify-content:center;background:none;border:none;color:var(--text);cursor:pointer;padding:6px 8px;border-radius:6px;opacity:.72;}
+.fc-dock-toggle-btn:hover{opacity:1;background:rgba(255,255,255,.07);}
+.fc-dock-toggle-btn.fc-dock-toggle-active{opacity:1;color:var(--fc-online-dot-color,#3b82f6);}
+/* Panneau épinglé : fixe à droite, sous la nav bar, indépendant du défilement
+   de la page affichée en dessous (il faut survoler le panneau lui-même pour
+   faire défiler les contacts/la conversation — automatique ici puisque c'est
+   fcWrap tel quel, avec ses propres zones de scroll internes). */
+#fcSplitDock{position:fixed;right:0;bottom:0;width:clamp(380px,32vw,620px);z-index:250;padding:10px 10px 10px 0;box-sizing:border-box;}
+#fcSplitDock .fc-wrap{height:100%;}
+/* Pousse le contenu de la page active pour un vrai écran divisé (pas une
+   simple superposition) : une seule barre de navigation, toujours pleine
+   largeur, au-dessus des deux zones. */
+body.fc-dock-pinned .page{margin-right:calc(clamp(380px,32vw,620px) + 10px);}
+@media (max-width:1100px){
+  /* En dessous de la largeur où la nav PC existe (voir .nav-desktop dans
+     style.css), pas assez de place pour un écran divisé : on masque le
+     panneau sans perdre l'état épinglé, qui revient tel quel si la fenêtre
+     est réélargie, sans qu'il faille recliquer sur l'icône. */
+  #fcSplitDock{display:none !important;}
+  body.fc-dock-pinned .page{margin-right:0 !important;}
+}
 `;
 
 function fcInjectStyles() {
@@ -2615,9 +2642,96 @@ function fcBindResizeHandlers() {
     window.showPage = function (id, btn) {
       const r = _fcOrigShowPage.apply(this, arguments);
       if (id === 'ami') requestAnimationFrame(fcResizeWrap);
+      fcOnPageChanged(id);
       return r;
     };
   }
+}
+// ══ Fenêtre Amis épinglée à droite (mode « écran divisé ») ══
+// L'icône n'apparaît (dans la barre de navigation PC) que sur la page Amis
+// elle-même, OU en permanence une fois épinglée (pour pouvoir la retirer
+// depuis n'importe quelle page). Épingler déplace le VRAI #fcWrap (pas une
+// copie — on garde une seule instance du chat, un seul abonnement temps réel)
+// dans un panneau fixe à droite, visible sur toutes les pages, et bascule sur
+// Track Record. Au clic sur l'onglet "Ami" alors qu'on est épinglé, on
+// revient automatiquement à l'affichage normal en pleine page (sinon la page
+// Amis apparaîtrait vide, le #fcWrap étant alors dans le panneau).
+let fcDockPinned = false;
+let fcCurrentPageId = (document.querySelector('.page.active') || {id: 'page-trackrecord'}).id.replace(
+  'page-',
+  ''
+);
+function fcOnPageChanged(id) {
+  fcCurrentPageId = id;
+  if (fcDockPinned && id === 'ami') fcSetDockPinned(false);
+  fcUpdateDockToggleVisibility();
+}
+function _fcFindNavBtn(id) {
+  let found = null;
+  document.querySelectorAll('.nav-desktop .nav-tab').forEach((b) => {
+    if ((b.getAttribute('onclick') || '').indexOf(`showPage('${id}'`) !== -1) found = b;
+  });
+  return found;
+}
+function fcInjectDockToggleBtn() {
+  if (document.getElementById('fcDockToggleBtn')) return;
+  const amiBtn = _fcFindNavBtn('ami');
+  if (!amiBtn) return;
+  const b = document.createElement('button');
+  b.id = 'fcDockToggleBtn';
+  b.className = 'fc-dock-toggle-btn';
+  b.title = 'Épingler la fenêtre Amis à droite';
+  b.type = 'button';
+  b.innerHTML = FC_ICON_DOCK;
+  b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    fcToggleDockedAmis();
+  });
+  amiBtn.insertAdjacentElement('afterend', b);
+  fcUpdateDockToggleVisibility();
+}
+function fcUpdateDockToggleVisibility() {
+  const btn = document.getElementById('fcDockToggleBtn');
+  if (!btn) return;
+  const show = fcDockPinned || fcCurrentPageId === 'ami';
+  btn.style.display = show ? 'inline-flex' : 'none';
+  btn.classList.toggle('fc-dock-toggle-active', fcDockPinned);
+  btn.title = fcDockPinned ? 'Retirer la fenêtre Amis épinglée' : 'Épingler la fenêtre Amis à droite';
+}
+function fcMountDock() {
+  if (document.getElementById('fcSplitDock')) return;
+  const nav = document.querySelector('nav.nav');
+  const navH = nav ? nav.getBoundingClientRect().height : 54;
+  const dock = document.createElement('div');
+  dock.id = 'fcSplitDock';
+  dock.style.top = navH + 'px';
+  document.body.appendChild(dock);
+}
+function fcToggleDockedAmis() {
+  fcSetDockPinned(!fcDockPinned);
+}
+function fcSetDockPinned(on) {
+  if (on === fcDockPinned) return;
+  const wrap = document.getElementById('fcWrap');
+  if (!wrap) return;
+  fcDockPinned = on;
+  if (on) {
+    fcMountDock();
+    document.getElementById('fcSplitDock').appendChild(wrap);
+    wrap.style.height = ''; // le CSS du panneau pilote la hauteur (100%) à sa place
+    document.body.classList.add('fc-dock-pinned');
+    if (fcCurrentPageId !== 'trackrecord') {
+      window.showPage('trackrecord', _fcFindNavBtn('trackrecord'));
+    }
+  } else {
+    document.body.classList.remove('fc-dock-pinned');
+    const page = document.getElementById('page-ami');
+    if (page) page.appendChild(wrap);
+    fcResizeWrap(); // remet la bonne hauteur si la page Amis est affichée
+    const dock = document.getElementById('fcSplitDock');
+    if (dock) dock.remove();
+  }
+  fcUpdateDockToggleVisibility();
 }
 
 function fcInit() {
@@ -2637,6 +2751,7 @@ function fcInit() {
   fcRegisterServiceWorker().then(fcRenderPushButton);
   fcArmAutoPushPrompt();
   fcStartRealtime();
+  fcInjectDockToggleBtn();
 }
 function fcReset() {
   fcInitDone = false;
@@ -2654,10 +2769,12 @@ function fcReset() {
   fcSetupNoticeShown = false;
   const wrap = document.getElementById('fcWrap');
   if (wrap) wrap.remove();
-  ['fcAddModal', 'fcTradeModal', 'fcReactPicker'].forEach((id) => {
+  ['fcAddModal', 'fcTradeModal', 'fcReactPicker', 'fcSplitDock', 'fcDockToggleBtn'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.remove();
   });
+  document.body.classList.remove('fc-dock-pinned');
+  fcDockPinned = false;
   document.querySelectorAll('.fc-nav-badge').forEach((el) => el.remove());
 }
 
