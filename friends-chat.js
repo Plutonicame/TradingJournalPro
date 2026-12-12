@@ -75,8 +75,11 @@ const FC_ICON_MENU_IMAGE =
 const FC_ICON_MENU_TRADE =
   '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 7-7"/><path d="M14 8h7v7"/></svg>';
 // Icône « écran divisé » (nav bar) : épingler/retirer la fenêtre Amis à droite.
+// Même gabarit (viewBox 16x16, stroke-width 1.7) que l'icône du bouton
+// calendrier (voir ICON dans period-calendar.js) pour un rendu identique à
+// taille égale : un carré, coupé en deux par un pointillé vertical.
 const FC_ICON_DOCK =
-  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="14" y1="4" x2="14" y2="20"/></svg>';
+  '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2"/><line x1="8" y1="2" x2="8" y2="14" stroke-dasharray="2 2"/></svg>';
 
 // ── État ──
 let fcContacts = []; // [{friendId, pseudo, photo}]
@@ -474,12 +477,13 @@ body:not(.cf-mode-phone) .fc-contact-avatar-wrap .fc-avatar{width:80px;height:80
 .fc-file-info{display:flex;flex-direction:column;min-width:0;}
 .fc-file-name{font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .fc-file-size{font-size:10px;color:var(--muted);}
-/* Bouton « écran divisé » dans la nav bar PC, juste à côté de l'onglet Ami.
-   Masqué par défaut : fcUpdateDockToggleVisibility() le montre seulement sur
-   la page Amis, ou en permanence une fois épinglé. */
-.fc-dock-toggle-btn{display:none;align-items:center;justify-content:center;background:none;border:none;color:var(--text);cursor:pointer;padding:6px 8px;border-radius:6px;opacity:.72;}
-.fc-dock-toggle-btn:hover{opacity:1;background:rgba(255,255,255,.07);}
-.fc-dock-toggle-btn.fc-dock-toggle-active{opacity:1;color:var(--fc-online-dot-color,#3b82f6);}
+/* Bouton « écran divisé » dans la nav bar PC, juste avant le bouton calendrier
+   (classe .pcal-btn partagée avec lui : mêmes bordures, même fond, même
+   taille — voir period-calendar.js — seule l'icône diffère). Masqué par
+   défaut : fcUpdateDockToggleVisibility() le montre seulement sur la page
+   Amis, ou en permanence une fois épinglé. */
+.fc-dock-toggle-btn{display:none;}
+.pcal-btn.fc-dock-toggle-active{color:var(--fc-online-dot-color,#3b82f6);border-color:var(--fc-online-dot-color,#3b82f6);}
 /* Panneau épinglé : fixe à droite, sous la nav bar, indépendant du défilement
    de la page affichée en dessous (il faut survoler le panneau lui-même pour
    faire défiler les contacts/la conversation — automatique ici puisque c'est
@@ -2674,21 +2678,48 @@ function _fcFindNavBtn(id) {
   return found;
 }
 function fcInjectDockToggleBtn() {
-  if (document.getElementById('fcDockToggleBtn')) return;
-  const amiBtn = _fcFindNavBtn('ami');
-  if (!amiBtn) return;
-  const b = document.createElement('button');
-  b.id = 'fcDockToggleBtn';
-  b.className = 'fc-dock-toggle-btn';
-  b.title = 'Épingler la fenêtre Amis à droite';
-  b.type = 'button';
-  b.innerHTML = FC_ICON_DOCK;
-  b.addEventListener('click', (e) => {
-    e.stopPropagation();
-    fcToggleDockedAmis();
-  });
-  amiBtn.insertAdjacentElement('afterend', b);
+  if (!document.getElementById('fcDockToggleBtn')) {
+    const b = document.createElement('button');
+    b.id = 'fcDockToggleBtn';
+    // Même classe que le bouton calendrier (.pcal-btn, voir period-calendar.js) :
+    // mêmes bordures, même fond, même taille — juste une icône différente.
+    b.className = 'pcal-btn fc-dock-toggle-btn';
+    b.type = 'button';
+    b.title = 'Épingler la fenêtre Amis à droite';
+    b.setAttribute('aria-label', 'Épingler la fenêtre Amis à droite');
+    b.innerHTML = FC_ICON_DOCK;
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      fcToggleDockedAmis();
+    });
+    document.body.appendChild(b); // position réelle gérée par fcPlaceDockNavBtn()
+  }
+  fcPlaceDockNavBtn();
+  fcWatchDockBtnPosition();
   fcUpdateDockToggleVisibility();
+}
+// period-calendar.js replace/réordonne régulièrement l'étiquette de période et
+// son bouton calendrier (.pcal-btn[data-nav="global-desktop"]) juste avant
+// #sessionBadge, à chaque redimensionnement ou mutation de #page-trackrecord —
+// ça déplacerait notre bouton si on se contentait de l'insérer une fois. On le
+// replace donc juste avant ce bouton calendrier à chaque fois que la zone
+// bouge (observer ci-dessous), jamais recréé, pour ne pas perdre un clic.
+function fcPlaceDockNavBtn() {
+  const calBtn = document.querySelector('.pcal-btn[data-nav="global-desktop"]');
+  const myBtn = document.getElementById('fcDockToggleBtn');
+  if (!calBtn || !myBtn) return;
+  if (myBtn.nextElementSibling !== calBtn) {
+    calBtn.parentNode.insertBefore(myBtn, calBtn);
+  }
+}
+let _fcDockBtnObserver = null;
+function fcWatchDockBtnPosition() {
+  if (_fcDockBtnObserver) return;
+  const nav = document.querySelector('.nav-desktop');
+  if (!nav) return;
+  _fcDockBtnObserver = new MutationObserver(() => fcPlaceDockNavBtn());
+  _fcDockBtnObserver.observe(nav, {childList: true});
+  window.addEventListener('resize', fcPlaceDockNavBtn);
 }
 function fcUpdateDockToggleVisibility() {
   const btn = document.getElementById('fcDockToggleBtn');
@@ -2775,6 +2806,11 @@ function fcReset() {
   });
   document.body.classList.remove('fc-dock-pinned');
   fcDockPinned = false;
+  if (_fcDockBtnObserver) {
+    _fcDockBtnObserver.disconnect();
+    _fcDockBtnObserver = null;
+  }
+  window.removeEventListener('resize', fcPlaceDockNavBtn);
   document.querySelectorAll('.fc-nav-badge').forEach((el) => el.remove());
 }
 
