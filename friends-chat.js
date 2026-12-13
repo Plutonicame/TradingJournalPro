@@ -2698,14 +2698,25 @@ function fcInjectDockToggleBtn() {
   fcWatchDockBtnPosition();
   fcUpdateDockToggleVisibility();
 }
-// period-calendar.js replace/réordonne régulièrement l'étiquette de période et
-// son bouton calendrier (.pcal-btn[data-nav="global-desktop"]) juste avant
-// #sessionBadge, à chaque redimensionnement ou mutation de #page-trackrecord —
-// ça déplacerait notre bouton si on se contentait de l'insérer une fois. On le
-// replace donc juste avant ce bouton calendrier à chaque fois que la zone
-// bouge (observer ci-dessous), jamais recréé, pour ne pas perdre un clic.
+// period-calendar.js pose DEUX boutons calendrier possibles : celui de la
+// vraie barre PC (.pcal-btn[data-nav="global-desktop"], dans .nav-desktop)
+// et celui de la barre "mobile" (.pcal-btn[data-nav="global-mobile"], dans
+// .nav-mobile) — cette 2e barre est aussi utilisée en PC normal/ultrawide
+// quand le réglage « menu burger forcé » (Paramètres, classe body
+// cf-nav-force-column) est actif, et c'est alors ELLE qui est visible, pas
+// .nav-desktop (masquée). On se place donc juste avant celui des deux qui
+// est réellement affiché à l'écran, et on le réévalue à chaque changement
+// pertinent (resize, bascule du réglage, réordonnancement par
+// period-calendar.js) pour ne jamais perdre notre place.
+function _fcVisiblePcalBtn() {
+  const btns = document.querySelectorAll('.pcal-btn[data-nav]');
+  for (let i = 0; i < btns.length; i++) {
+    if (btns[i].offsetParent !== null) return btns[i];
+  }
+  return null;
+}
 function fcPlaceDockNavBtn() {
-  const calBtn = document.querySelector('.pcal-btn[data-nav="global-desktop"]');
+  const calBtn = _fcVisiblePcalBtn();
   const myBtn = document.getElementById('fcDockToggleBtn');
   if (!calBtn || !myBtn) return;
   if (myBtn.nextElementSibling !== calBtn) {
@@ -2715,10 +2726,14 @@ function fcPlaceDockNavBtn() {
 let _fcDockBtnObserver = null;
 function fcWatchDockBtnPosition() {
   if (_fcDockBtnObserver) return;
-  const nav = document.querySelector('.nav-desktop');
-  if (!nav) return;
   _fcDockBtnObserver = new MutationObserver(() => fcPlaceDockNavBtn());
-  _fcDockBtnObserver.observe(nav, {childList: true});
+  const navDesktop = document.querySelector('.nav-desktop');
+  const navMobile = document.querySelector('.nav-mobile');
+  if (navDesktop) _fcDockBtnObserver.observe(navDesktop, {childList: true});
+  if (navMobile) _fcDockBtnObserver.observe(navMobile, {childList: true, subtree: true});
+  // Le réglage « menu burger forcé » bascule une classe sur <body>, sans
+  // forcément redimensionner la fenêtre.
+  _fcDockBtnObserver.observe(document.body, {attributes: true, attributeFilter: ['class']});
   window.addEventListener('resize', fcPlaceDockNavBtn);
 }
 function fcUpdateDockToggleVisibility() {
