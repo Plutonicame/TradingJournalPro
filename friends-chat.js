@@ -78,8 +78,11 @@ const FC_ICON_MENU_TRADE =
 // Même gabarit (viewBox 16x16, stroke-width 1.7) que l'icône du bouton
 // calendrier (voir ICON dans period-calendar.js) pour un rendu identique à
 // taille égale : un carré, coupé en deux par un pointillé vertical.
+// Le pointillé dépasse volontairement un peu au-dessus et en dessous du
+// carré (de 2→14 à 0.5→15.5, dans un viewBox 0-16) pour bien le distinguer
+// du bouton calendrier.
 const FC_ICON_DOCK =
-  '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2"/><line x1="8" y1="2" x2="8" y2="14" stroke-dasharray="2 2"/></svg>';
+  '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2"/><line x1="8" y1="0.5" x2="8" y2="15.5" stroke-dasharray="2 2"/></svg>';
 
 // ── État ──
 let fcContacts = []; // [{friendId, pseudo, photo}]
@@ -487,13 +490,16 @@ body:not(.cf-mode-phone) .fc-contact-avatar-wrap .fc-avatar{width:80px;height:80
 /* Panneau épinglé : fixe à droite, sous la nav bar, indépendant du défilement
    de la page affichée en dessous (il faut survoler le panneau lui-même pour
    faire défiler les contacts/la conversation — automatique ici puisque c'est
-   fcWrap tel quel, avec ses propres zones de scroll internes). */
-#fcSplitDock{position:fixed;right:0;bottom:0;width:clamp(380px,32vw,620px);z-index:250;padding:10px 10px 10px 0;box-sizing:border-box;}
-#fcSplitDock .fc-wrap{height:100%;}
+   fcWrap tel quel, avec ses propres zones de scroll internes).
+   --fc-dock-width est fixée par défaut via clamp(), et remplacée par une
+   valeur fixe en px dès que l'utilisateur fait glisser le séparateur
+   (#fcSplitDockResizer, voir fcBindDockResizeListeners). */
+#fcSplitDock{position:fixed;right:0;bottom:0;width:var(--fc-dock-width, clamp(380px,32vw,620px));z-index:250;padding:10px 10px 10px 0;box-sizing:border-box;}
+#fcSplitDock .fc-wrap{height:100%;position:relative;}
 /* Pousse le contenu de la page active pour un vrai écran divisé (pas une
    simple superposition) : une seule barre de navigation, toujours pleine
    largeur, au-dessus des deux zones. */
-body.fc-dock-pinned .page{margin-right:calc(clamp(380px,32vw,620px) + 10px);}
+body.fc-dock-pinned .page{margin-right:calc(var(--fc-dock-width, clamp(380px,32vw,620px)) + 10px);}
 @media (max-width:1100px){
   /* En dessous de la largeur où la nav PC existe (voir .nav-desktop dans
      style.css), pas assez de place pour un écran divisé : on masque le
@@ -502,6 +508,30 @@ body.fc-dock-pinned .page{margin-right:calc(clamp(380px,32vw,620px) + 10px);}
   #fcSplitDock{display:none !important;}
   body.fc-dock-pinned .page{margin-right:0 !important;}
 }
+/* Séparateur glissable sur le bord gauche du panneau épinglé — comme deux
+   fenêtres « collées » sous Windows : on l'attrape pour agrandir la
+   conversation en réduisant la page affichée en dessous (voir
+   fcBindDockResizeListeners). Chevauche légèrement les deux côtés pour être
+   facile à attraper. */
+#fcSplitDockResizer{position:absolute;top:0;bottom:0;left:-5px;width:10px;cursor:col-resize;z-index:30;}
+#fcSplitDockResizer:hover,#fcSplitDockResizer.fc-dock-resizing{background:rgba(59,130,246,.3);}
+/* Sidebar compacte en mode épinglé seulement (pas sur la page Amis normale) :
+   seules les photos de profil restent visibles par défaut, pour laisser le
+   plus de place possible à la conversation. Survoler la colonne des photos
+   réaffiche les noms/aperçus — la liste s'élargit, par-dessus la
+   conversation, sans décaler la fenêtre. */
+/* Pas de largeur « étendue » à fixer ici : en-dessous de 1100px le panneau
+   est de toute façon masqué, donc au survol on retombe simplement sur la
+   largeur PC normale déjà définie ailleurs (340px, voir plus haut). Les
+   avatars de la liste sont eux aussi déjà agrandis à 80px en PC (idem) : la
+   largeur repliée est calée dessus (80px + 10px de chaque côté). */
+#fcSplitDock .fc-sidebar{transition:width .15s ease;}
+#fcSplitDock .fc-sidebar:not(:hover){width:100px;}
+#fcSplitDock .fc-sidebar:hover{position:relative;z-index:20;box-shadow:4px 0 16px rgba(0,0,0,.35);}
+#fcSplitDock .fc-sidebar:not(:hover) .fc-sidebar-title,
+#fcSplitDock .fc-sidebar:not(:hover) .fc-contact-body{display:none;}
+#fcSplitDock .fc-sidebar:not(:hover) .fc-sidebar-header{justify-content:center;padding:12px 4px;}
+#fcSplitDock .fc-sidebar:not(:hover) .fc-contact-item{justify-content:center;padding:10px;gap:0;}
 `;
 
 function fcInjectStyles() {
@@ -2722,6 +2752,13 @@ function fcPlaceDockNavBtn() {
   if (myBtn.nextElementSibling !== calBtn) {
     calBtn.parentNode.insertBefore(myBtn, calBtn);
   }
+  // period-calendar.js ajuste --pcal-size individuellement SUR CE bouton
+  // (fitAll(), pour l'aligner sur la hauteur des badges voisins) : notre
+  // bouton n'est pas concerné par ce calcul et resterait à la taille par
+  // défaut (plus petite). On recopie donc la même valeur à chaque passage
+  // pour garder exactement la même taille que le bouton calendrier.
+  const sz = calBtn.style.getPropertyValue('--pcal-size');
+  if (sz) myBtn.style.setProperty('--pcal-size', sz);
 }
 let _fcDockBtnObserver = null;
 function fcWatchDockBtnPosition() {
@@ -2751,7 +2788,47 @@ function fcMountDock() {
   const dock = document.createElement('div');
   dock.id = 'fcSplitDock';
   dock.style.top = navH + 'px';
+  const resizer = document.createElement('div');
+  resizer.id = 'fcSplitDockResizer';
+  resizer.title = 'Glisser pour redimensionner';
+  resizer.addEventListener('mousedown', fcOnDockResizeStart);
+  dock.appendChild(resizer);
   document.body.appendChild(dock);
+  fcBindDockResizeListeners();
+}
+// Redimensionnement façon « fenêtres collées » Windows : on attrape le bord
+// gauche du panneau et on le glisse pour réduire/agrandir la page affichée en
+// dessous au profit de la conversation (et inversement). Les écouteurs sur
+// window ne sont posés qu'une fois (idempotent) ; seul fcDockResizing décide
+// s'ils agissent, donc pas de fuite entre plusieurs épinglages/retraits.
+let fcDockResizing = false;
+const FC_DOCK_MIN_WIDTH = 320;
+function fcOnDockResizeStart(e) {
+  fcDockResizing = true;
+  document.getElementById('fcSplitDockResizer')?.classList.add('fc-dock-resizing');
+  document.body.style.cursor = 'col-resize';
+  document.body.style.userSelect = 'none';
+  e.preventDefault();
+}
+function _fcOnDockResizeMove(e) {
+  if (!fcDockResizing) return;
+  const maxWidth = window.innerWidth * 0.7;
+  const w = Math.max(FC_DOCK_MIN_WIDTH, Math.min(maxWidth, window.innerWidth - e.clientX));
+  document.documentElement.style.setProperty('--fc-dock-width', w + 'px');
+}
+function _fcOnDockResizeEnd() {
+  if (!fcDockResizing) return;
+  fcDockResizing = false;
+  document.getElementById('fcSplitDockResizer')?.classList.remove('fc-dock-resizing');
+  document.body.style.cursor = '';
+  document.body.style.userSelect = '';
+}
+let _fcDockResizeListenersBound = false;
+function fcBindDockResizeListeners() {
+  if (_fcDockResizeListenersBound) return;
+  _fcDockResizeListenersBound = true;
+  window.addEventListener('mousemove', _fcOnDockResizeMove);
+  window.addEventListener('mouseup', _fcOnDockResizeEnd);
 }
 function fcToggleDockedAmis() {
   fcSetDockPinned(!fcDockPinned);
@@ -2826,6 +2903,14 @@ function fcReset() {
     _fcDockBtnObserver = null;
   }
   window.removeEventListener('resize', fcPlaceDockNavBtn);
+  if (_fcDockResizeListenersBound) {
+    window.removeEventListener('mousemove', _fcOnDockResizeMove);
+    window.removeEventListener('mouseup', _fcOnDockResizeEnd);
+    _fcDockResizeListenersBound = false;
+  }
+  fcDockResizing = false;
+  document.body.style.cursor = '';
+  document.body.style.userSelect = '';
   document.querySelectorAll('.fc-nav-badge').forEach((el) => el.remove());
 }
 
