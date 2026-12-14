@@ -485,8 +485,8 @@ body:not(.cf-mode-phone) .fc-contact-avatar-wrap .fc-avatar{width:80px;height:80
    taille — voir period-calendar.js — seule l'icône diffère). Masqué par
    défaut : fcUpdateDockToggleVisibility() le montre seulement sur la page
    Amis, ou en permanence une fois épinglé. */
-.fc-dock-toggle-btn{display:none;}
-.pcal-btn.fc-dock-toggle-active{color:var(--fc-online-dot-color,#3b82f6);border-color:var(--fc-online-dot-color,#3b82f6);}
+.fc-dock-toggle-btn{display:none;background:var(--fc-dock-btn-bg,#111827);border-color:var(--fc-dock-btn-bd,#1e2d45);color:var(--fc-dock-btn-ic,#64748b);}
+.pcal-btn.fc-dock-toggle-active{background:var(--fc-dock-btn-active-bg,#111827);color:var(--fc-dock-btn-active-ic,#3b82f6);border-color:var(--fc-dock-btn-active-bd,#3b82f6);}
 /* Panneau épinglé : fixe à droite, sous la nav bar, indépendant du défilement
    de la page affichée en dessous (il faut survoler le panneau lui-même pour
    faire défiler les contacts/la conversation — automatique ici puisque c'est
@@ -2944,6 +2944,15 @@ const FC_THEME_DEFAULTS = {
   '--fc-unread-dot-color': '#ef4444',
   '--fc-online-dot-color': '#3b82f6',
   '--fc-offline-dot-color': '#64748b',
+  // Mêmes valeurs par défaut que .pcal-btn normal/actif (period-calendar.js)
+  // pour que l'ajout de ce réglage ne change rien tant qu'il n'est pas
+  // personnalisé.
+  '--fc-dock-btn-bg': '#111827',
+  '--fc-dock-btn-bd': '#1e2d45',
+  '--fc-dock-btn-ic': '#64748b',
+  '--fc-dock-btn-active-bg': '#111827',
+  '--fc-dock-btn-active-bd': '#3b82f6',
+  '--fc-dock-btn-active-ic': '#3b82f6',
 };
 function fcEnsureThemeDefaults() {
   Object.entries(FC_THEME_DEFAULTS).forEach(([vn, def]) => {
@@ -3076,6 +3085,42 @@ function fcBuildThemeVars() {
       l: 'Point « hors ligne »',
       page: 'Ami',
       section: 'Contacts & interface',
+    },
+    {
+      v: '--fc-dock-btn-bg',
+      l: 'Bouton épingler — fond',
+      page: 'Ami',
+      section: 'Bouton épingler (barre de navigation)',
+    },
+    {
+      v: '--fc-dock-btn-bd',
+      l: 'Bouton épingler — bordure',
+      page: 'Ami',
+      section: 'Bouton épingler (barre de navigation)',
+    },
+    {
+      v: '--fc-dock-btn-ic',
+      l: 'Bouton épingler — icône',
+      page: 'Ami',
+      section: 'Bouton épingler (barre de navigation)',
+    },
+    {
+      v: '--fc-dock-btn-active-bg',
+      l: 'Bouton épingler actif — fond',
+      page: 'Ami',
+      section: 'Bouton épingler (barre de navigation)',
+    },
+    {
+      v: '--fc-dock-btn-active-bd',
+      l: 'Bouton épingler actif — bordure',
+      page: 'Ami',
+      section: 'Bouton épingler (barre de navigation)',
+    },
+    {
+      v: '--fc-dock-btn-active-ic',
+      l: 'Bouton épingler actif — icône',
+      page: 'Ami',
+      section: 'Bouton épingler (barre de navigation)',
     },
   ];
 }
