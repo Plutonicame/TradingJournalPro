@@ -264,32 +264,45 @@ function initAccountsIfNeeded() {
   _currentAccId = getActiveAccId();
 }
 
-// Valeurs par défaut pour un nouveau compte
-function defaultAccSettings(sourceAccId) {
-  // Hérite les listes du compte source (le thème, lui, est global — voir plus bas)
-  const srcKey = k => profileKey(sourceAccId ? `${k}__${sourceAccId}` : k);
-  return {
-    trades: [],
-    nextId: 9000,
-    capital: '1000',
-    risk: '1',
-    smart_risk: 'true',
-    risk_decimal: 'false',
-    risk_max: '5',
-    payouts: '[]',
-    lists: localStorage.getItem(srcKey('tj_lists')) || null,
-    pencil_edits: null,
-    rm_up_trigger: '"trades"',
-    rm_up_trades: '3',
-    rm_up_pct: '5',
-    rm_up_var_type: '"pct"',
-    rm_up_var_val: '1',
-    rm_down_trigger: '"pct"',
-    rm_down_trades: '3',
-    rm_down_pct: '5',
-    rm_down_var_type: '"pct"',
-    rm_down_var_val: '0.5'
-  };
+// Clone TOUS les réglages propres à un compte (risque, risk management,
+// listes de menus déroulants, champs personnalisés / graphiques ajoutés,
+// thème du compte, etc. — tout ce qui est scopé par compte via accKey())
+// du compte source vers le nouveau compte, puis réinitialise uniquement ce
+// qui doit repartir de zéro sur un compte neuf : les trades, le capital de
+// départ (1000€ par défaut), les mouvements de capital / payouts (même
+// liste, voir recordCapitalMove) et l'historique du risk management — sans
+// quoi, sans aucun trade, le risque affiché ne serait pas exactement le
+// risque de base choisi. Générique (pas de liste de clés à maintenir à la
+// main) : tout ce qui est stocké sous `<clé>__<compteSource>__<utilisateur>`
+// est copié tel quel.
+function cloneAccountSettings(sourceAccId, newId) {
+  if (typeof currentUser === 'undefined' || !currentUser || !currentUser.id || !sourceAccId) return;
+  const suffix = `__${sourceAccId}__${currentUser.id}`;
+  const newSuffix = `__${newId}__${currentUser.id}`;
+  const matching = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && key.endsWith(suffix)) matching.push(key);
+  }
+  matching.forEach(key => {
+    const base = key.slice(0, -suffix.length);
+    localStorage.setItem(base + newSuffix, localStorage.getItem(key));
+  });
+  const k = key => profileKey(`${key}__${newId}`);
+  // Données liées aux trades réels de l'ancien compte : rien à transférer.
+  localStorage.setItem(k('tj_trades'), '[]');
+  localStorage.setItem(k('tj_nextId'), '9000');
+  localStorage.setItem(k('tj_capital'), '1000');
+  localStorage.setItem(k('tj_payouts'), '[]'); // payouts + ajouts/retraits manuels de capital
+  localStorage.setItem(k('tj_rm_events'), '[]'); // historique du risk management
+  localStorage.setItem(k('tj_deleted_ids'), '[]');
+  localStorage.setItem(k('tj_deleted_pending'), '[]');
+  // États techniques liés au contenu réel du compte source : sans objet ici.
+  localStorage.removeItem(k('tj_last_backup_hash'));
+  localStorage.removeItem(k('tjp_images_migrated_v2'));
+  // Les annotations au crayon pointent vers des trades précis du compte
+  // source : elles n'ont pas de sens sur un compte neuf sans trades.
+  localStorage.removeItem(k('tj_pencil_edits'));
 }
 
 function createAccount(sourcAccId) {
@@ -305,28 +318,7 @@ function createAccount(sourcAccId) {
   const newAcc = {id: newId, name: newName, pinHash: null, createdAt: Date.now(), pendingSync: true};
   accs.push(newAcc);
   saveAccounts(accs);
-  // Initialiser localStorage du nouveau compte avec valeurs par défaut
-  const defs = defaultAccSettings(sourcAccId);
-  const k = key => profileKey(`${key}__${newId}`);
-  localStorage.setItem(k('tj_trades'), JSON.stringify(defs.trades));
-  localStorage.setItem(k('tj_nextId'), JSON.stringify(defs.nextId));
-  localStorage.setItem(k('tj_capital'), defs.capital);
-  localStorage.setItem(k('tj_risk'), defs.risk);
-  localStorage.setItem(k('tj_smart_risk'), defs.smart_risk);
-  localStorage.setItem(k('tj_risk_decimal'), defs.risk_decimal);
-  localStorage.setItem(k('tj_risk_max'), defs.risk_max);
-  localStorage.setItem(k('tj_payouts'), defs.payouts);
-  if (defs.lists) localStorage.setItem(k('tj_lists'), defs.lists);
-  localStorage.setItem(k('tj_rm_up_trigger'), defs.rm_up_trigger);
-  localStorage.setItem(k('tj_rm_up_trades'), defs.rm_up_trades);
-  localStorage.setItem(k('tj_rm_up_pct'), defs.rm_up_pct);
-  localStorage.setItem(k('tj_rm_up_var_type'), defs.rm_up_var_type);
-  localStorage.setItem(k('tj_rm_up_var_val'), defs.rm_up_var_val);
-  localStorage.setItem(k('tj_rm_down_trigger'), defs.rm_down_trigger);
-  localStorage.setItem(k('tj_rm_down_trades'), defs.rm_down_trades);
-  localStorage.setItem(k('tj_rm_down_pct'), defs.rm_down_pct);
-  localStorage.setItem(k('tj_rm_down_var_type'), defs.rm_down_var_type);
-  localStorage.setItem(k('tj_rm_down_var_val'), defs.rm_down_var_val);
+  cloneAccountSettings(sourcAccId, newId);
   return newAcc;
 }
 
@@ -1100,7 +1092,16 @@ function deleteAccount(accId) {
 
 function addNewAccount() {
   closeAccountMenu();
-  const newAcc = createAccount(_currentAccId);
+  // Demande d'abord sur quel compte se baser (même s'il n'y en a qu'un) :
+  // tous ses réglages seront repris à l'identique sur le nouveau compte
+  // (seuls les trades, le capital de départ, les mouvements de capital /
+  // payouts et l'historique du risk management repartent de zéro).
+  openChooseAccSourceModal(sourceAccId => {
+    finishAddNewAccount(sourceAccId);
+  });
+}
+function finishAddNewAccount(sourceAccId) {
+  const newAcc = createAccount(sourceAccId);
   // Demander un nom personnalisé
   const name = prompt('Nom du nouveau compte :', newAcc.name);
   if (name && name.trim()) {
@@ -1118,6 +1119,33 @@ function addNewAccount() {
   if (typeof currentUser !== 'undefined' && currentUser && typeof schedulePush === 'function') {
     schedulePush(0, {force: true});
   }
+}
+// Petite modale : choix du compte dont les réglages seront repris pour le
+// nouveau compte. `cb(accId)` est appelé une fois le choix validé.
+let _chooseAccSourceCb = null;
+function openChooseAccSourceModal(cb) {
+  _chooseAccSourceCb = cb;
+  const accs = getAccounts();
+  const list = document.getElementById('chooseAccSourceList');
+  if (list) {
+    list.innerHTML = accs
+      .map(
+        (a, i) =>
+          `<button type="button" class="acc-source-opt${a.id === _currentAccId ? ' active-acc' : ''}" onclick="confirmChooseAccSource('${a.id}')">${escapeHtml(a.name)}${a.id === _currentAccId ? ' (actuel)' : ''}</button>`
+      )
+      .join('');
+  }
+  document.getElementById('chooseAccSourceModal')?.classList.add('open');
+}
+function confirmChooseAccSource(accId) {
+  document.getElementById('chooseAccSourceModal')?.classList.remove('open');
+  const cb = _chooseAccSourceCb;
+  _chooseAccSourceCb = null;
+  if (cb) cb(accId);
+}
+function closeChooseAccSourceModal() {
+  document.getElementById('chooseAccSourceModal')?.classList.remove('open');
+  _chooseAccSourceCb = null;
 }
 
 function updateClocks() {

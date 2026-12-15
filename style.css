@@ -556,6 +556,25 @@ body {
 .acc-opt-btn-danger:hover {
   background: color-mix(in srgb, var(--acc-opt-btn-danger-hover-background) 12%, transparent);
 }
+.acc-source-opt {
+  width: 100%;
+  padding: 9px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: pointer;
+  text-align: left;
+}
+.acc-source-opt:hover {
+  border-color: var(--green);
+}
+.acc-source-opt.active-acc {
+  border-color: var(--green);
+  color: var(--green);
+}
 .acc-add-btn {
   width: 100%;
   padding: 10px 14px;
