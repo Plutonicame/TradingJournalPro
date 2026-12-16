@@ -1120,11 +1120,25 @@ function finishAddNewAccount(sourceAccId) {
     schedulePush(0, {force: true});
   }
 }
-// Petite modale : choix du compte dont les réglages seront repris pour le
-// nouveau compte. `cb(accId)` est appelé une fois le choix validé.
+// Petite modale générique : choix d'un compte parmi tous les comptes de
+// l'utilisateur. `cb(accId)` est appelé une fois le choix validé. Réutilisée
+// pour (a) choisir sur quel compte baser un nouveau compte, et (b) choisir
+// quel compte analyser pour le récap mensuel. `titleText`/`bodyText`
+// permettent de personnaliser le texte affiché ; `onCancel` (optionnel) est
+// appelé si l'utilisateur clique sur ANNULER (utile quand l'appelant attend
+// une Promise).
+const DN_CHOOSE_ACC_DEFAULT_TITLE = 'Nouveau compte';
+const DN_CHOOSE_ACC_DEFAULT_BODY =
+  "Sur quel compte veux-tu te baser ? Tous ses réglages seront repris à l'identique (seuls les trades, le capital de départ, les mouvements de capital / payouts et l'historique du risk management repartiront de zéro).";
 let _chooseAccSourceCb = null;
-function openChooseAccSourceModal(cb) {
+let _chooseAccSourceCancel = null;
+function openChooseAccSourceModal(cb, titleText, bodyText, onCancel) {
   _chooseAccSourceCb = cb;
+  _chooseAccSourceCancel = onCancel || null;
+  const titleEl = document.getElementById('chooseAccSourceTitle');
+  const bodyEl = document.getElementById('chooseAccSourceBody');
+  if (titleEl) titleEl.textContent = titleText || DN_CHOOSE_ACC_DEFAULT_TITLE;
+  if (bodyEl) bodyEl.textContent = bodyText || DN_CHOOSE_ACC_DEFAULT_BODY;
   const accs = getAccounts();
   const list = document.getElementById('chooseAccSourceList');
   if (list) {
@@ -1141,11 +1155,15 @@ function confirmChooseAccSource(accId) {
   document.getElementById('chooseAccSourceModal')?.classList.remove('open');
   const cb = _chooseAccSourceCb;
   _chooseAccSourceCb = null;
+  _chooseAccSourceCancel = null;
   if (cb) cb(accId);
 }
 function closeChooseAccSourceModal() {
   document.getElementById('chooseAccSourceModal')?.classList.remove('open');
+  const onCancel = _chooseAccSourceCancel;
   _chooseAccSourceCb = null;
+  _chooseAccSourceCancel = null;
+  if (onCancel) onCancel();
 }
 
 function updateClocks() {
@@ -2397,7 +2415,9 @@ function executeResetAccount() {
     'tj_risk_decimal',
     'tj_payouts',
     'tj_pencil_edits',
-    'tj_cf_config',
+    // tj_cf_config n'est volontairement PAS dans cette liste : il est désormais
+    // global (partagé entre comptes), donc réinitialiser CE compte ne doit pas
+    // effacer les champs personnalisés des autres comptes.
     'tj_rm_up_trigger',
     'tj_rm_up_trades',
     'tj_rm_up_pct',

@@ -162,7 +162,10 @@ function cfNormalizeChartOrderByMode(cfg) {
   return out;
 }
 function cfLoad() {
-  const cfg = lsAcc('tj_cf_config', null);
+  // Globalisé : tj_cf_config est désormais partagé entre tous les comptes de
+  // l'utilisateur (comme les conversations IA), donc on lit la clé "profil"
+  // (sans suffixe de compte) plutôt que la clé par compte.
+  const cfg = ls(profileKey('tj_cf_config'), null);
   APP.cfFields = cfg && Array.isArray(cfg.fields) ? cfg.fields : [];
   APP.cfColOrder = cfg && Array.isArray(cfg.colOrder) ? cfg.colOrder : null;
   APP.cfKpiOrder = cfg && Array.isArray(cfg.kpiOrder) ? cfg.kpiOrder : null;
@@ -197,9 +200,9 @@ function cfConfigSnapshot() {
   };
 }
 function cfPersist() {
-  lssAcc('tj_cf_config', cfConfigSnapshot());
+  lss(profileKey('tj_cf_config'), cfConfigSnapshot());
   if (typeof currentUser !== 'undefined' && currentUser && !_isSyncing) {
-    schedulePush(300);
+    if (typeof scheduleGlobalChatPush === 'function') scheduleGlobalChatPush();
   }
 }
 function cfNewId() {
@@ -2709,60 +2712,16 @@ window.renderModifs = function () {
   }
 };
 
-if (typeof window.buildSyncPayload === 'function') {
-  const _cfOrigBuildSyncPayload = window.buildSyncPayload;
-  window.buildSyncPayload = function (trades) {
-    const payload = _cfOrigBuildSyncPayload(trades);
-    try {
-      payload.cf_config = JSON.stringify(cfConfigSnapshot());
-    } catch (e) {
-      console.warn('CF sync payload:', e);
-    }
-    return payload;
-  };
-}
+// cf_config est désormais global (synchronisé via la ligne __global__, voir
+// pushGlobalChatData/pullGlobalChatData et applyGlobalCfConfig dans
+// app-part2.js) : on n'injecte plus cf_config dans le payload par compte, et
+// on n'applique plus un cf_config reçu dans une ligne par compte (sinon une
+// ancienne ligne de compte encore porteuse d'un cf_config périmé écraserait
+// la valeur globale correctement synchronisée).
 if (typeof window._applyCloudDataDirect === 'function') {
   const _cfOrigApplyCloudDataDirect = window._applyCloudDataDirect;
   window._applyCloudDataDirect = function (data, cloudTrades) {
-    // La fonction d'origine recharge elle-même la config locale (cfLoad) : on garde
-    // de côté l'ordre local pour le rendre si la config reçue n'en contient pas
-    // (envoyée par un autre appareil qui n'a pas encore la mise à jour).
-    const prevQuestionOrder = APP.cfQuestionOrder;
-    const prevToggleOrder = APP.cfToggleOrder;
     _cfOrigApplyCloudDataDirect(data, cloudTrades);
-    try {
-      if (data && data.cf_config) {
-        const cfg = JSON.parse(data.cf_config);
-        APP.cfFields = Array.isArray(cfg.fields) ? cfg.fields : [];
-        APP.cfColOrder = Array.isArray(cfg.colOrder) ? cfg.colOrder : null;
-        APP.cfKpiOrder = Array.isArray(cfg.kpiOrder) ? cfg.kpiOrder : null;
-        APP.cfQuestionOrder = Array.isArray(cfg.questionOrder) ? cfg.questionOrder : prevQuestionOrder;
-        APP.cfToggleOrder = Array.isArray(cfg.toggleOrder) ? cfg.toggleOrder : prevToggleOrder;
-        APP.cfChartOrderByMode = cfNormalizeChartOrderByMode(cfg);
-        APP.cfNavColumnByMode =
-          cfg.navColumnByMode && typeof cfg.navColumnByMode === 'object'
-            ? cfg.navColumnByMode
-            : {};
-        APP.cfChartLinksByMode =
-          cfg.chartLinksByMode && typeof cfg.chartLinksByMode === 'object'
-            ? cfg.chartLinksByMode
-            : {};
-        APP.cfPencilStyles =
-          cfg.pencilStyles && typeof cfg.pencilStyles === 'object' ? cfg.pencilStyles : {};
-        cfEnsureOrders();
-        lssAcc('tj_cf_config', cfConfigSnapshot());
-        cfInjectFormFields('f');
-        cfInjectFormFields('e');
-        renderTable();
-        refreshAllCharts();
-        cfLayoutKpiStrip();
-        cfApplyNavStyle();
-        cfRenderSettings();
-        cfApplyPencilStylesCss();
-      }
-    } catch (e) {
-      console.warn('CF cloud pull:', e);
-    }
   };
 }
 

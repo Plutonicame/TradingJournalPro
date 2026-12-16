@@ -508,7 +508,9 @@ async function exportLocalBackup() {
         riskDecimal: localStorage.getItem(k('tj_risk_decimal')),
         payouts: localStorage.getItem(k('tj_payouts')),
         pencilEdits: localStorage.getItem(k('tj_pencil_edits')),
-        cfConfig: localStorage.getItem(k('tj_cf_config')),
+        // cf_config (champs personnalisés) est désormais global (partagé entre
+        // comptes), pas propre à ce compte : on le sauvegarde une seule fois,
+        // séparément, plus bas (voir globalCfConfig).
         rmConfig: {
           upTrigger: localStorage.getItem(k('tj_rm_up_trigger')),
           upTrades: localStorage.getItem(k('tj_rm_up_trades')),
@@ -525,13 +527,17 @@ async function exportLocalBackup() {
       };
     });
     const backup = {
-      version: 3, // v3 : ajout de cfConfig (champs personnalisés) par compte
+      version: 4, // v4 : cfConfig (champs personnalisés) devient global, plus par compte
       exportedAt: new Date().toISOString(),
       activeAccId: _currentAccId,
       accounts: exportAccounts,
       theme: localStorage.getItem(profileKey('tj_theme_vars')),
       iaConfig: localStorage.getItem(profileKey('tjp_ia_config')),
       recapHistory: localStorage.getItem(profileKey('tjp_recap_history')),
+      // Champs personnalisés : global, partagé par tous les comptes (voir
+      // GLOBAL_SYNC_ACC_ID / pushGlobalChatData plus bas) — une seule copie,
+      // pas une par compte.
+      globalCfConfig: localStorage.getItem(profileKey('tj_cf_config')),
       iaChatData: {
         conversations: localStorage.getItem(profileKey('tjp_pc_conversations')),
         activeConv: localStorage.getItem(profileKey('tjp_pc_active_conv')),
@@ -630,7 +636,8 @@ async function importLocalBackup(event) {
       if (acc.riskDecimal) localStorage.setItem(k('tj_risk_decimal'), acc.riskDecimal);
       if (acc.payouts) localStorage.setItem(k('tj_payouts'), acc.payouts);
       if (acc.pencilEdits) localStorage.setItem(k('tj_pencil_edits'), acc.pencilEdits);
-      if (acc.cfConfig) localStorage.setItem(k('tj_cf_config'), acc.cfConfig);
+      // acc.cfConfig (ancien format v3, par compte) est géré une seule fois,
+      // globalement, après la boucle — voir plus bas (backup.globalCfConfig).
       if (acc.rmConfig) {
         const rm = acc.rmConfig,
           kk = key => k('tj_' + key);
@@ -667,6 +674,19 @@ async function importLocalBackup(event) {
         localStorage.setItem(profileKey('tjp_pc_active_conv'), backup.iaChatData.activeConv);
       if (backup.iaChatData.history)
         localStorage.setItem(profileKey('tjp_pc_history'), backup.iaChatData.history);
+    }
+    // Champs personnalisés : global désormais (v4). On accepte aussi un ancien
+    // fichier v3 (cfConfig stocké par compte) en reprenant celui du premier
+    // compte qui en a un, pour ne pas perdre les champs personnalisés d'une
+    // vieille sauvegarde.
+    const globalCfg =
+      backup.globalCfConfig || (backup.accounts.find(a => a.cfConfig) || {}).cfConfig;
+    if (globalCfg) {
+      localStorage.setItem(profileKey('tj_cf_config'), globalCfg);
+      if (typeof cfLoad === 'function') {
+        cfLoad();
+        if (typeof cfEnsureOrders === 'function') cfEnsureOrders();
+      }
     }
     const targetAcc = backup.activeAccId || backup.accounts[0]?.id;
     if (targetAcc) {
@@ -792,7 +812,10 @@ function tjpReadAccSettings(accId) {
     riskDecimal: localStorage.getItem(k('tj_risk_decimal')),
     payouts: localStorage.getItem(k('tj_payouts')),
     pencilEdits: localStorage.getItem(k('tj_pencil_edits')),
-    cfConfig: localStorage.getItem(k('tj_cf_config')),
+    // Global désormais (partagé entre comptes), pas propre à accId — mais on
+    // le lit quand même ici pour que les exports "paramètres"/"un compte"
+    // restent utiles indépendamment (restauration sur un autre compte/appareil).
+    cfConfig: localStorage.getItem(profileKey('tj_cf_config')),
     rmConfig: {
       upTrigger: localStorage.getItem(k('tj_rm_up_trigger')),
       upTrades: localStorage.getItem(k('tj_rm_up_trades')),
@@ -979,7 +1002,14 @@ function tjpApplyAccSettings(accId, s) {
   if (s.riskDecimal) localStorage.setItem(k('tj_risk_decimal'), s.riskDecimal);
   if (s.payouts) localStorage.setItem(k('tj_payouts'), s.payouts);
   if (s.pencilEdits) localStorage.setItem(k('tj_pencil_edits'), s.pencilEdits);
-  if (s.cfConfig) localStorage.setItem(k('tj_cf_config'), s.cfConfig);
+  // Global désormais : on écrit dans la clé globale, pas celle du compte.
+  if (s.cfConfig) {
+    localStorage.setItem(profileKey('tj_cf_config'), s.cfConfig);
+    if (typeof cfLoad === 'function') {
+      cfLoad();
+      if (typeof cfEnsureOrders === 'function') cfEnsureOrders();
+    }
+  }
   if (s.rmConfig) {
     const rm = s.rmConfig,
       kk = key => k('tj_' + key);
@@ -1470,7 +1500,9 @@ function buildSyncPayloadForAcc(accId, trades) {
     ia_config: localStorage.getItem(profileKey('tjp_ia_config')),
     recap_history: localStorage.getItem(profileKey('tjp_recap_history')),
     payouts: localStorage.getItem(k('tj_payouts')),
-    cf_config: localStorage.getItem(k('tj_cf_config')),
+    // cf_config (champs personnalisés) est désormais global, synchronisé via
+    // la ligne __global__ (voir GLOBAL_SYNC_ACC_ID / pushGlobalChatData) — pas
+    // envoyé ici, dans la ligne par compte.
     rm_config: JSON.stringify({
       up_trigger: localStorage.getItem(k('tj_rm_up_trigger')),
       up_trades: localStorage.getItem(k('tj_rm_up_trades')),
@@ -1558,7 +1590,8 @@ function buildSyncPayload(trades) {
     ia_config: localStorage.getItem(profileKey('tjp_ia_config')),
     recap_history: localStorage.getItem(profileKey('tjp_recap_history')),
     payouts: localStorage.getItem(accKey('tj_payouts')),
-    cf_config: localStorage.getItem(accKey('tj_cf_config')), // config des champs personnalisés (custom-fields.js)
+    // cf_config (champs personnalisés, custom-fields.js) est désormais global
+    // (ligne __global__, voir GLOBAL_SYNC_ACC_ID) — plus envoyé par compte ici.
     rm_config: JSON.stringify({
       up_trigger: localStorage.getItem(accKey('tj_rm_up_trigger')),
       up_trades: localStorage.getItem(accKey('tj_rm_up_trades')),
@@ -1929,12 +1962,15 @@ async function pushGlobalChatData() {
         active_conv: localStorage.getItem(profileKey('tjp_pc_active_conv')),
         history: localStorage.getItem(profileKey('tjp_pc_history'))
       }),
+      // Champs personnalisés (custom-fields.js) : également globaux désormais,
+      // partagés par tous les sous-comptes — synchronisés via cette même ligne.
+      cf_config: localStorage.getItem(profileKey('tj_cf_config')),
       updated_at: new Date().toISOString()
     };
     _lastChatPushTimestamp = row.updated_at;
     await sb.from('journal_data').upsert(row, {onConflict: 'user_id,acc_id'});
   } catch (e) {
-    console.warn('Sync conversations IA échouée :', e);
+    console.warn('Sync conversations IA / champs personnalisés échouée :', e);
   }
 }
 
@@ -1950,14 +1986,32 @@ async function pullGlobalChatData() {
   try {
     const {data, error} = await sb
       .from('journal_data')
-      .select('ia_chat_data, updated_at')
+      .select('ia_chat_data, cf_config, updated_at')
       .eq('user_id', currentUser.id)
       .eq('acc_id', GLOBAL_SYNC_ACC_ID)
       .order('updated_at', {ascending: false})
       .limit(1);
-    if (!error && data && data.length) applyIaChatData(data[0].ia_chat_data);
-    else pushGlobalChatData(); // rien encore côté cloud : on y met l'état local actuel
+    if (!error && data && data.length) {
+      applyIaChatData(data[0].ia_chat_data);
+      applyGlobalCfConfig(data[0].cf_config);
+    } else pushGlobalChatData(); // rien encore côté cloud : on y met l'état local actuel
   } catch (e) {}
+}
+
+// Applique un cf_config reçu via la ligne globale (__global__) au stockage
+// local "profil" (sans suffixe de compte) et redessine tout ce qui en dépend
+// (colonnes du tableau, KPI, graphiques — y compris les graphiques persos).
+function applyGlobalCfConfig(cfConfigStr) {
+  if (!cfConfigStr) return;
+  localStorage.setItem(profileKey('tj_cf_config'), cfConfigStr);
+  if (typeof cfLoad === 'function') {
+    cfLoad();
+    if (typeof cfEnsureOrders === 'function') cfEnsureOrders();
+  }
+  if (typeof renderTable === 'function') renderTable();
+  if (typeof updateKPIs === 'function') updateKPIs();
+  if (typeof refreshAllCharts === 'function') refreshAllCharts();
+  if (typeof cfRenderCustomCharts === 'function') cfRenderCustomCharts();
 }
 
 // ── Réception depuis le cloud ──
@@ -2135,16 +2189,10 @@ function _applyCloudDataDirect(data, cloudTrades) {
   if (data.risk_decimal != null) localStorage.setItem(accKey('tj_risk_decimal'), data.risk_decimal);
   if (data.payouts) localStorage.setItem(accKey('tj_payouts'), data.payouts);
 
-  if (data.cf_config) {
-    localStorage.setItem(accKey('tj_cf_config'), data.cf_config);
-    // Recharge la config des champs personnalisés en mémoire pour ce compte
-    // (custom-fields.js) — les appels renderTable()/refreshAllCharts() plus
-    // bas s'en serviront pour redessiner colonnes/KPI/graphiques à jour.
-    if (typeof cfLoad === 'function') {
-      cfLoad();
-      if (typeof cfEnsureOrders === 'function') cfEnsureOrders();
-    }
-  }
+  // cf_config (champs personnalisés) n'est plus propre à ce compte : c'est
+  // désormais une donnée globale, synchronisée via la ligne __global__ (voir
+  // pushGlobalChatData/pullGlobalChatData et applyGlobalCfConfig) — rien à
+  // appliquer ici à partir de la ligne par compte.
 
   // Propage le renommage d'un compte fait sur un autre appareil : si le nom
   // reçu du cloud diffère du nom local pour ce compte, on aligne le local.
@@ -2295,6 +2343,7 @@ function startRealtime() {
         if (payload.new.acc_id === GLOBAL_SYNC_ACC_ID) {
           if (_lastChatPushTimestamp && payload.new.updated_at === _lastChatPushTimestamp) return;
           applyIaChatData(payload.new.ia_chat_data);
+          applyGlobalCfConfig(payload.new.cf_config);
           return;
         }
         if (payload.new.acc_id !== _currentAccId) {
@@ -5778,7 +5827,40 @@ function pmBuildPDF(o) {
   return doc;
 }
 
+// Le récap mensuel capture littéralement l'UI rendue à l'écran (graphiques,
+// calendrier, KPI, cartes de trade — voir plus bas) : analyser un AUTRE
+// compte que celui actif demande donc de basculer temporairement dessus (pour
+// que tout se redessine avec ses données), générer le rapport, puis revenir
+// sur le compte d'origine.
 async function generateMonthlyReport() {
+  const accs = typeof getAccounts === 'function' ? getAccounts() : [];
+  let chosenAccId = _currentAccId;
+  if (accs.length) {
+    chosenAccId = await new Promise(resolve => {
+      openChooseAccSourceModal(
+        resolve,
+        'Analyse mensuelle',
+        'Quel compte veux-tu analyser ?',
+        () => resolve(null)
+      );
+    });
+  }
+  if (!chosenAccId) return; // annulé
+  const originalAccId = _currentAccId;
+  const switched = chosenAccId !== originalAccId;
+  if (switched && typeof _doSwitchAccount === 'function') {
+    _doSwitchAccount(chosenAccId);
+    await new Promise(r => setTimeout(r, 60)); // laisse le temps au re-rendu (table/KPI/graphiques/calendrier)
+  }
+  try {
+    await _generateMonthlyReportCore();
+  } finally {
+    if (switched && typeof _doSwitchAccount === 'function') {
+      _doSwitchAccount(originalAccId);
+    }
+  }
+}
+async function _generateMonthlyReportCore() {
   const btn = document.getElementById('pmGenBtn');
   const statusEl = document.getElementById('pmStatus');
   const resultEl = document.getElementById('pmResult');

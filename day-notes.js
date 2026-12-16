@@ -5,8 +5,10 @@
 // jour (uniquement en mode "jour" — repéré via la présence de .cal-grid,
 // seul mode qui en produit une), et une fenêtre liste + éditeur par jour.
 // Stockage : table Supabase tjp_day_notes (RLS : visible seulement par son
-// auteur + modération admin, comme le reste de l'app), scopée par compte de
-// trading actif (_currentAccId), comme les trades eux-mêmes.
+// auteur + modération admin, comme le reste de l'app). Globales pour
+// l'utilisateur (pas scopées par compte de trading, comme les conversations
+// IA) : la colonne acc_id existe toujours en base mais n'est plus filtrée ici,
+// elle garde juste sa valeur par défaut.
 // ═══════════════════════════════════════════════════════════════════════
 (function () {
   'use strict';
@@ -15,19 +17,16 @@
   const DN_ICON =
     '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 2.5h7l3 3v8a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5v-10a.5.5 0 0 1 .5-.5z"/><path d="M10 2.5V6h3"/><path d="M5 8.2h6M5 10.4h6M5 12.6h3.5"/></svg>';
 
-  let dnCache = {}; // "accId::YYYY-MM-DD" -> [note, ...]
-  let dnLoadedMonths = {}; // accId -> Set("YYYY-MM")
+  let dnCache = {}; // "YYYY-MM-DD" -> [note, ...]
+  let dnLoadedMonths = new Set(); // Set("YYYY-MM")
   let dnCurrentDate = null;
   let dnMode = 'list'; // 'list' | 'editor'
   let dnEditingId = null; // id de la note en cours d'édition, ou null si nouvelle note
   let dnSnapshot = null; // {title, content, font_size, color} au moment de l'ouverture de l'éditeur
   let dnPendingTitle = null; // titre déjà saisi (nouvelle note), avant ouverture de l'éditeur
 
-  function dnAccId() {
-    return typeof _currentAccId !== 'undefined' && _currentAccId ? _currentAccId : 'acc_1';
-  }
   function dnKey(date) {
-    return dnAccId() + '::' + date;
+    return date;
   }
   function dnMonthKeyOf(date) {
     return date.slice(0, 7);
@@ -38,11 +37,9 @@
 
   // ── Chargement (par mois affiché, mis en cache) ─────────────────────
   async function dnEnsureMonthLoaded(y, m) {
-    const accId = dnAccId();
     const mk = y + '-' + String(m + 1).padStart(2, '0');
-    dnLoadedMonths[accId] = dnLoadedMonths[accId] || new Set();
-    if (dnLoadedMonths[accId].has(mk)) return;
-    dnLoadedMonths[accId].add(mk);
+    if (dnLoadedMonths.has(mk)) return;
+    dnLoadedMonths.add(mk);
     const from = `${mk}-01`;
     const lastDay = new Date(y, m + 1, 0).getDate();
     const to = `${mk}-${String(lastDay).padStart(2, '0')}`;
@@ -51,24 +48,23 @@
         .from(DN_TABLE)
         .select('*')
         .eq('user_id', currentUser.id)
-        .eq('acc_id', accId)
         .gte('note_date', from)
         .lte('note_date', to)
         .order('created_at', {ascending: true});
       if (error) {
-        dnLoadedMonths[accId].delete(mk);
+        dnLoadedMonths.delete(mk);
         console.error('Notes du jour : erreur de chargement', error);
         return;
       }
       (data || []).forEach(n => {
-        const k = accId + '::' + n.note_date;
+        const k = n.note_date;
         dnCache[k] = dnCache[k] || [];
         if (!dnCache[k].find(x => x.id === n.id)) dnCache[k].push(n);
       });
       dnDecorateAllButtons();
       if (dnMode === 'list' && dnCurrentDate && dnMonthKeyOf(dnCurrentDate) === mk) dnRenderList();
     } catch (e) {
-      dnLoadedMonths[accId].delete(mk);
+      dnLoadedMonths.delete(mk);
       console.error('Notes du jour : erreur de chargement', e);
     }
   }
@@ -295,7 +291,8 @@
           .from(DN_TABLE)
           .insert({
             user_id: currentUser.id,
-            acc_id: dnAccId(),
+            // acc_id laissé à sa valeur par défaut : les notes du jour sont
+            // désormais globales (partagées entre tous les comptes).
             note_date: dnCurrentDate,
             title,
             content,
