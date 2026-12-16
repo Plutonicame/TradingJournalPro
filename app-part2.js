@@ -2191,8 +2191,15 @@ function _applyCloudDataDirect(data, cloudTrades) {
 
   // cf_config (champs personnalisés) n'est plus propre à ce compte : c'est
   // désormais une donnée globale, synchronisée via la ligne __global__ (voir
-  // pushGlobalChatData/pullGlobalChatData et applyGlobalCfConfig) — rien à
-  // appliquer ici à partir de la ligne par compte.
+  // pushGlobalChatData/pullGlobalChatData et applyGlobalCfConfig). On s'en
+  // sert quand même ici en dernier recours : si cet appareil n'a jamais eu de
+  // config globale ET pas non plus d'ancienne config locale par compte à
+  // reprendre (cfMigrateGlobalConfigIfNeeded), mais que CETTE ligne cloud par
+  // compte (ancien format) en a encore une, on la récupère plutôt que de
+  // rester avec une config vide.
+  if (data.cf_config && typeof cfAdoptGlobalConfigIfEmpty === 'function') {
+    cfAdoptGlobalConfigIfEmpty(data.cf_config, 'cloud (ancienne ligne de compte ' + (_currentAccId || '') + ')');
+  }
 
   // Propage le renommage d'un compte fait sur un autre appareil : si le nom
   // reçu du cloud diffère du nom local pour ce compte, on aligne le local.

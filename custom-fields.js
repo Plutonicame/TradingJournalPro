@@ -161,6 +161,87 @@ function cfNormalizeChartOrderByMode(cfg) {
   }
   return out;
 }
+// Migration unique (16/12/2026) : tj_cf_config était auparavant stocké PAR
+// COMPTE (tj_cf_config__accId__userId — un jeu de champs personnalisés, ordre
+// de colonnes/KPI, réglages de barre de nav, graphiques persos... différent
+// par compte). On vient de le rendre GLOBAL (une seule clé, sans suffixe de
+// compte, partagée entre tous les comptes). Sans cette reprise, tout
+// utilisateur déjà équipé se retrouverait avec une config vide au premier
+// chargement après la mise à jour — alors que ses réglages existent toujours
+// sous l'ancienne clé par compte. On ne fait ça qu'une seule fois : si la clé
+// globale contient déjà quelque chose d'utile, on ne touche à rien. Sinon, on
+// reprend l'ancienne config du compte actif (ou, à défaut, du premier compte
+// qui en a une) et on la pousse aussi vers le cloud pour réparer les autres
+// appareils.
+// La clé globale contient-elle déjà une config "utile" (pas juste {} ou []) ?
+function cfRawConfigHasContent(raw) {
+  if (!raw) return false;
+  try {
+    const parsed = JSON.parse(raw);
+    return !!(
+      parsed &&
+      ((Array.isArray(parsed.fields) && parsed.fields.length) ||
+        (Array.isArray(parsed.colOrder) && parsed.colOrder.length) ||
+        (Array.isArray(parsed.kpiOrder) && parsed.kpiOrder.length) ||
+        (parsed.navColumnByMode && Object.keys(parsed.navColumnByMode).length) ||
+        (parsed.chartLinksByMode && Object.keys(parsed.chartLinksByMode).length) ||
+        (parsed.chartOrderByMode && Object.keys(parsed.chartOrderByMode).length))
+    );
+  } catch (e) {
+    return false; // valeur illisible : traitée comme "rien d'utile"
+  }
+}
+// Adopte `rawConfigStr` comme config globale SI (et seulement si) la clé
+// globale actuelle est encore vide/inutile — jamais pour écraser une vraie
+// config déjà en place. Utilisé par la migration locale ci-dessous ET,
+// ailleurs (app-part2.js), comme filet de secours à partir d'une ancienne
+// ligne cloud par compte si cet appareil n'avait rien en local.
+function cfAdoptGlobalConfigIfEmpty(rawConfigStr, sourceLabel) {
+  if (typeof currentUser === 'undefined' || !currentUser || !currentUser.id) return false;
+  if (!rawConfigStr) return false;
+  try {
+    if (!JSON.parse(rawConfigStr)) return false;
+  } catch (e) {
+    return false;
+  }
+  const globalKey = profileKey('tj_cf_config');
+  if (cfRawConfigHasContent(localStorage.getItem(globalKey))) return false; // déjà une vraie config : on ne touche à rien
+  localStorage.setItem(globalKey, rawConfigStr);
+  console.log('Champs personnalisés : config reprise depuis', sourceLabel, '(migration vers le global).');
+  cfLoad();
+  if (typeof cfEnsureOrders === 'function') cfEnsureOrders();
+  if (typeof renderTable === 'function') renderTable();
+  if (typeof updateKPIs === 'function') updateKPIs();
+  if (typeof refreshAllCharts === 'function') refreshAllCharts();
+  if (typeof cfRenderCustomCharts === 'function') cfRenderCustomCharts();
+  if (typeof scheduleGlobalChatPush === 'function') scheduleGlobalChatPush();
+  return true;
+}
+// Migration unique (16/12/2026) : tj_cf_config était auparavant stocké PAR
+// COMPTE (tj_cf_config__accId__userId — un jeu de champs personnalisés, ordre
+// de colonnes/KPI, réglages de barre de nav, graphiques persos... différent
+// par compte). On vient de le rendre GLOBAL (une seule clé, sans suffixe de
+// compte, partagée entre tous les comptes). Sans cette reprise, tout
+// utilisateur déjà équipé se retrouverait avec une config vide au premier
+// chargement après la mise à jour — alors que ses réglages existent toujours
+// sous l'ancienne clé par compte. On ne fait ça qu'une seule fois : si la clé
+// globale contient déjà quelque chose d'utile, on ne touche à rien. Sinon, on
+// reprend l'ancienne config du compte actif (ou, à défaut, du premier compte
+// qui en a une) et on la pousse aussi vers le cloud pour réparer les autres
+// appareils.
+function cfMigrateGlobalConfigIfNeeded() {
+  if (typeof currentUser === 'undefined' || !currentUser || !currentUser.id) return;
+  if (cfRawConfigHasContent(localStorage.getItem(profileKey('tj_cf_config')))) return;
+  const order = [];
+  if (typeof _currentAccId !== 'undefined' && _currentAccId) order.push(_currentAccId);
+  (typeof getAccounts === 'function' ? getAccounts() : []).forEach(a => {
+    if (a && a.id && !order.includes(a.id)) order.push(a.id);
+  });
+  for (const accId of order) {
+    const oldRaw = localStorage.getItem(profileKey('tj_cf_config__' + accId));
+    if (cfAdoptGlobalConfigIfEmpty(oldRaw, 'le compte ' + accId)) return;
+  }
+}
 function cfLoad() {
   // Globalisé : tj_cf_config est désormais partagé entre tous les comptes de
   // l'utilisateur (comme les conversations IA), donc on lit la clé "profil"

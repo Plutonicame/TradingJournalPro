@@ -466,6 +466,11 @@ function migrateToPerUserStorageIfNeeded() {
 function reanchorToCurrentUser() {
   migrateToPerUserStorageIfNeeded();
   initAccountsIfNeeded();
+  // Reprend l'ancienne config par compte des champs personnalisés vers la
+  // nouvelle clé globale, si besoin (voir cfMigrateGlobalConfigIfNeeded dans
+  // custom-fields.js) — AVANT _doSwitchAccount ci-dessous, pour que son
+  // rechargement (cfLoad) voie déjà la bonne valeur.
+  if (typeof cfMigrateGlobalConfigIfNeeded === 'function') cfMigrateGlobalConfigIfNeeded();
   _doSwitchAccount(_currentAccId);
 }
 
