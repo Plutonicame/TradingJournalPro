@@ -2012,6 +2012,10 @@ function applyGlobalCfConfig(cfConfigStr) {
   if (typeof updateKPIs === 'function') updateKPIs();
   if (typeof refreshAllCharts === 'function') refreshAllCharts();
   if (typeof cfRenderCustomCharts === 'function') cfRenderCustomCharts();
+  // Réapplique la classe body.cf-nav-force-column d'après le cf_config reçu
+  // (réglage "menu en colonne (PC)") — sinon elle reste celle posée trop tôt
+  // par cfInit() au chargement de la page.
+  if (typeof cfApplyNavStyle === 'function') cfApplyNavStyle();
 }
 
 // ── Réception depuis le cloud ──
@@ -2023,17 +2027,23 @@ function applyGlobalCfConfig(cfConfigStr) {
 // prochain envoi la re-taggera avec le bon acc_id.
 async function fetchCloudRowForCurrentAccount() {
   window._cloudFetchFailed = false; // distingue "lecture échouée" de "aucune ligne"
+  // IMPORTANT : on fige le compte ciblé ICI, au moment de l'appel. _currentAccId
+  // peut changer pendant que ce fetch est en vol (l'utilisateur change de
+  // sous-compte avant que la réponse n'arrive) — toute la logique de cette
+  // fonction (et de pullFromCloud/initialPullWithRetry) doit continuer à
+  // raisonner sur CE compte-là, jamais relire _currentAccId après coup.
+  const targetAccId = _currentAccId;
   const {data, error} = await sb
     .from('journal_data')
     .select('*')
     .eq('user_id', currentUser.id)
-    .eq('acc_id', _currentAccId)
+    .eq('acc_id', targetAccId)
     .order('updated_at', {ascending: false})
     .limit(1);
   if (error) window._cloudFetchFailed = true;
   if (!error && data && data.length) return data[0];
   const accs = getAccounts();
-  if (accs[0] && accs[0].id === _currentAccId) {
+  if (accs[0] && accs[0].id === targetAccId) {
     const {data: legacy, error: legacyErr} = await sb
       .from('journal_data')
       .select('*')
@@ -2049,11 +2059,20 @@ async function fetchCloudRowForCurrentAccount() {
 
 async function pullFromCloud() {
   if (!currentUser || !currentUser.id) return;
+  const targetAccId = _currentAccId; // voir fetchCloudRowForCurrentAccount
   try {
     await sb.auth.refreshSession();
   } catch (e) {}
   try {
     const row = await fetchCloudRowForCurrentAccount();
+    // Si l'utilisateur a changé de sous-compte pendant que ce fetch était en
+    // vol, cette réponse concerne un AUTRE compte que celui désormais actif :
+    // l'appliquer écrirait les données (capital, payouts, risk management...)
+    // de l'ancien compte dans les clés du nouveau (accKey() lit _currentAccId
+    // au moment de l'écriture, pas celui d'origine). On l'ignore ; le
+    // changement de compte a de toute façon déjà déclenché son propre
+    // pullFromCloud() pour le bon compte.
+    if (_currentAccId !== targetAccId) return;
     if (!row) {
       // Lecture échouée (réseau, jeton...) ≠ compte sans données : dans ce cas on
       // n'envoie rien, sinon des valeurs par défaut pourraient écraser le cloud.
@@ -2073,9 +2092,11 @@ async function pullFromCloud() {
 // possible juste après la connexion). Renvoie true si des données ont bien
 // été reçues et appliquées.
 async function initialPullWithRetry() {
+  const targetAccId = _currentAccId; // voir fetchCloudRowForCurrentAccount
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const row = await fetchCloudRowForCurrentAccount();
+      if (_currentAccId !== targetAccId) return false; // compte changé entre-temps : voir pullFromCloud
       if (row) {
         _isSyncing = true;
         applyCloudData(row);

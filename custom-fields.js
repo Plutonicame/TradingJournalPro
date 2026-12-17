@@ -214,6 +214,7 @@ function cfAdoptGlobalConfigIfEmpty(rawConfigStr, sourceLabel) {
   if (typeof updateKPIs === 'function') updateKPIs();
   if (typeof refreshAllCharts === 'function') refreshAllCharts();
   if (typeof cfRenderCustomCharts === 'function') cfRenderCustomCharts();
+  if (typeof cfApplyNavStyle === 'function') cfApplyNavStyle();
   if (typeof scheduleGlobalChatPush === 'function') scheduleGlobalChatPush();
   return true;
 }
@@ -2760,6 +2761,14 @@ if (typeof window._doSwitchAccount === 'function') {
       renderTable();
       updateKPIs();
       refreshAllCharts();
+      // cfApplyNavStyle() applique la classe body.cf-nav-force-column d'après
+      // APP.cfNavColumnByMode (réglage "menu en colonne (PC)") : cfInit(), au
+      // chargement de la page, l'avait déjà posée une 1re fois mais AVANT que
+      // la vraie config (globale, synchronisée) ne soit chargée ici — sans cet
+      // appel, la classe restait celle (souvent vide) posée trop tôt, d'où le
+      // menu affiché dans la barre de nav au lieu du burger malgré le réglage
+      // activé, jusqu'à ce qu'on désactive/réactive le toggle manuellement.
+      if (typeof cfApplyNavStyle === 'function') cfApplyNavStyle();
     } catch (e) {
       console.warn('CF switchAccount:', e);
     }
