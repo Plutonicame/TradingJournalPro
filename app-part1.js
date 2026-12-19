@@ -2775,7 +2775,7 @@ function openFullscreen(src, list, startIdx) {
       const on = i === idx;
       th.style.opacity = on ? '1' : '0.35';
       th.style.filter = on ? 'none' : 'grayscale(1)';
-      th.style.borderColor = on ? '#00e5a0' : 'transparent';
+      th.style.borderColor = on ? gc('--img-viewer-active-border') || '#00e5a0' : 'transparent';
     });
     if (thumbs[idx] && thumbs[idx].scrollIntoView)
       thumbs[idx].scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -5699,6 +5699,12 @@ function buildTV() {
       page: 'Journal de trading',
       section: 'Formulaire nouveau trade'
     },
+    {
+      v: '--img-viewer-active-border',
+      l: "Bordure de l'image affichée",
+      page: 'Journal de trading',
+      section: 'Visionneuse d\u2019images (plein écran)'
+    },
     // ══ Calendrier ══
     {v: '--cal-bg', l: 'Fond', page: 'Calendrier', section: 'Calendrier'},
     {v: '--cal-nav-text', l: 'Texte Mois / Année', page: 'Calendrier', section: 'Calendrier'},
@@ -7292,23 +7298,63 @@ function cfSetEditModalReadOnly(readOnly) {
 function renderEditImages(existing) {
   const wrap = document.getElementById('e-images-wrap');
   if (!wrap) return;
-  wrap.innerHTML =
-    (existing || [])
-      .map(
-        (src, i) => `<div style="position:relative;display:inline-block;margin:4px;">
-    <img src="${src}" style="width:80px;height:60px;object-fit:cover;border-radius:6px;border:1px solid var(--border);cursor:zoom-in;" onclick="openFullscreen(this.src, fsGalleryOf(this))">
-    <button onclick="removeExistingImg(${i})" style="position:absolute;top:2px;right:2px;background:#ef4444;color:#fff;border:none;border-radius:3px;padding:1px 5px;cursor:pointer;font-size:10px;">×</button>
-  </div>`
-      )
-      .join('') +
-    (window._editImages || [])
-      .map(
-        (src, i) => `<div style="position:relative;display:inline-block;margin:4px;">
-    <img src="${src}" style="width:80px;height:60px;object-fit:cover;border-radius:6px;border:1px solid #4f8ef7;cursor:zoom-in;" onclick="openFullscreen(this.src, fsGalleryOf(this))">
-    <button onclick="removeNewImg(${i})" style="position:absolute;top:2px;right:2px;background:#ef4444;color:#fff;border:none;border-radius:3px;padding:1px 5px;cursor:pointer;font-size:10px;">×</button>
-  </div>`
-      )
-      .join('');
+  const existingList = existing || [];
+  const newList = window._editImages || [];
+  // Liste combinée (existantes puis nouvelles) dans l'ordre d'affichage —
+  // permet de glisser-déposer les vignettes pour les réordonner (ex. de la
+  // plus grosse timeframe à la plus petite), même entre images déjà
+  // sauvegardées et images tout juste ajoutées. On la referme sur
+  // t.images/_editImages à chaque dépôt (cf. tjpWireEditImageDrag).
+  const combined = [];
+  existingList.forEach((src, i) => combined.push({src, kind: 'existing', idx: i}));
+  newList.forEach((src, i) => combined.push({src, kind: 'new', idx: i}));
+  wrap.innerHTML = combined
+    .map((item, ci) => {
+      const removeCall =
+        item.kind === 'existing' ? `removeExistingImg(${item.idx})` : `removeNewImg(${item.idx})`;
+      const border = item.kind === 'new' ? '#4f8ef7' : 'var(--border)';
+      return `<div class="edit-img-thumb" draggable="true" data-ci="${ci}" style="position:relative;display:inline-block;margin:4px;cursor:grab;">
+    <img src="${item.src}" style="width:80px;height:60px;object-fit:cover;border-radius:6px;border:1px solid ${border};cursor:zoom-in;" onclick="openFullscreen(this.src, fsGalleryOf(this))">
+    <button onclick="${removeCall}" style="position:absolute;top:2px;right:2px;background:#ef4444;color:#fff;border:none;border-radius:3px;padding:1px 5px;cursor:pointer;font-size:10px;">×</button>
+  </div>`;
+    })
+    .join('');
+  tjpWireEditImageDrag(wrap, combined);
+}
+// Glisser-déposer des vignettes d'images (fiche modification d'un trade) pour
+// les réordonner librement (ex. demande de Paul, 19/12/2026 : pouvoir les
+// remettre dans l'ordre de la plus grosse à la plus petite timeframe après un
+// ajout multiple où l'ordre d'arrivée des fichiers n'est pas garanti).
+function tjpWireEditImageDrag(wrap, combined) {
+  let dragCi = null;
+  Array.from(wrap.querySelectorAll('.edit-img-thumb')).forEach(el => {
+    el.addEventListener('dragstart', e => {
+      dragCi = parseInt(el.dataset.ci, 10);
+      el.style.opacity = '0.4';
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+    });
+    el.addEventListener('dragend', () => {
+      el.style.opacity = '';
+    });
+    el.addEventListener('dragover', e => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    });
+    el.addEventListener('drop', e => {
+      e.preventDefault();
+      const dropCi = parseInt(el.dataset.ci, 10);
+      if (dragCi === null || dragCi === dropCi) return;
+      const moved = combined.splice(dragCi, 1)[0];
+      combined.splice(dropCi, 0, moved);
+      dragCi = null;
+      const t = APP.trades.find(x => x.id === _editId);
+      const newExisting = combined.filter(it => it.kind === 'existing').map(it => it.src);
+      const newNew = combined.filter(it => it.kind === 'new').map(it => it.src);
+      if (t) t.images = newExisting;
+      window._editImages = newNew;
+      renderEditImages(t ? t.images : newExisting);
+    });
+  });
 }
 function removeExistingImg(i) {
   const t = APP.trades.find(x => x.id === _editId);
