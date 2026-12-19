@@ -4368,7 +4368,15 @@ function drawMgmt(period) {
 
 // COMP
 function drawComp(cid, chKey, trKey, period, pct, multi = false) {
-  const tr = btFilter(chKey, period);
+  let tr = btFilter(chKey, period);
+  // Comparaison par paire/actif : un trade saisi en mode "paire forex" (2
+  // devises, ex. EUR/USD) est déjà compté dans Comparaison par devise (via
+  // t.devises, multi) — il ne doit PAS créer en plus un pseudo-actif ici
+  // (ex. "EUR/USD" mélangé avec l'or, le Nasdaq, le S&P 500...). Ne reste
+  // dans ce graphique que les trades saisis comme un actif unique
+  // (paireType === 'actif', ou absent pour les anciens trades d'avant cette
+  // distinction).
+  if (chKey === 'pairs') tr = tr.filter(t => t.paireType !== 'devise');
   destroy(chKey);
   const map = {};
   const mapTrades = {};
