@@ -2016,6 +2016,17 @@ function applyGlobalCfConfig(cfConfigStr) {
   // (réglage "menu en colonne (PC)") — sinon elle reste celle posée trop tôt
   // par cfInit() au chargement de la page.
   if (typeof cfApplyNavStyle === 'function') cfApplyNavStyle();
+  // Réinjecte les champs personnalisés dans le formulaire d'ajout/modif de
+  // trade : sans ça, un champ créé ailleurs (autre appareil/onglet, ou reçu
+  // ici au chargement avant que Paramètres ne soit jamais ouvert) reste en
+  // mémoire (APP.cfFields) mais n'apparaît dans le journal qu'après être
+  // allé l'éditer+sauvegarder manuellement dans Paramètres (seul chemin qui
+  // appelait jusqu'ici cfInjectFormFields, via cfFullRerender).
+  if (typeof cfInjectFormFields === 'function') {
+    cfInjectFormFields('f');
+    cfInjectFormFields('e');
+  }
+  if (typeof cfRenderSettings === 'function') cfRenderSettings();
 }
 
 // ── Réception depuis le cloud ──

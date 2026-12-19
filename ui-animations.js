@@ -194,6 +194,11 @@
   function registerCrosshair() {
     if (typeof Chart === 'undefined' || !Chart.register) return;
     const VERTICAL_IDS = ['cEq', 'cPnl', 'cRisk'];
+    // cEq (évolution du capital) : croix complète (verticale + horizontale),
+    // pour comparer 2 points hauts/bas entre eux en plus de situer un point
+    // dans le temps. Les autres graphiques "verticaux" gardent une simple
+    // ligne verticale.
+    const BOTH_IDS = ['cEq'];
     Chart.register({
       id: 'tjpCrosshair',
       afterEvent(chart, args) {
@@ -213,23 +218,31 @@
         const canvasId = chart.canvas && chart.canvas.id;
         const vertical = VERTICAL_IDS.indexOf(canvasId) !== -1;
         const horizontal = !vertical && chart.options && chart.options.indexAxis === 'y';
-        if (!vertical && !horizontal) return;
+        const both = BOTH_IDS.indexOf(canvasId) !== -1;
+        if (!vertical && !horizontal && !both) return;
         const area = chart.chartArea;
         if (!area) return;
-        if (vertical && (pos.x < area.left || pos.x > area.right)) return;
-        if (horizontal && (pos.y < area.top || pos.y > area.bottom)) return;
+        const showV = (vertical || both) && pos.x >= area.left && pos.x <= area.right;
+        const showH = (horizontal || both) && pos.y >= area.top && pos.y <= area.bottom;
+        if (!showV && !showH) return;
+        // Lignes fines et nettes : épaisseur 1px alignée sur la grille de
+        // pixels (demi-pixel, sinon le canvas anti-aliase et ça paraît flou),
+        // pointillés resserrés.
+        const vx = Math.round(pos.x) + 0.5;
+        const hy = Math.round(pos.y) + 0.5;
         const ctx = chart.ctx;
         ctx.save();
-        ctx.setLineDash([4, 4]);
+        ctx.setLineDash([3, 3]);
         ctx.lineWidth = 1;
-        ctx.strokeStyle = 'rgba(148,163,184,.7)';
+        ctx.strokeStyle = 'rgba(148,163,184,.75)';
         ctx.beginPath();
-        if (vertical) {
-          ctx.moveTo(pos.x, area.top);
-          ctx.lineTo(pos.x, area.bottom);
-        } else {
-          ctx.moveTo(area.left, pos.y);
-          ctx.lineTo(area.right, pos.y);
+        if (showV) {
+          ctx.moveTo(vx, area.top);
+          ctx.lineTo(vx, area.bottom);
+        }
+        if (showH) {
+          ctx.moveTo(area.left, hy);
+          ctx.lineTo(area.right, hy);
         }
         ctx.stroke();
         ctx.restore();
